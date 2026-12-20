@@ -128,6 +128,8 @@ declare
   reduce_target int;
   reduce_count int;
   reduce_ids jsonb;
+  expand_count int;
+  max_set_no int;
 begin
   if actor is null or actor='' or auth.role() is distinct from 'authenticated' or coalesce(auth.jwt()->>'is_anonymous','false')='true' then
     raise exception '请先登录';
@@ -177,7 +179,7 @@ begin
   select c.* into car from public.cl_web_cars c where c.id=car_id and
     (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor));
   if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
-  if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff') then
+  if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff','sets.expand') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;
   end if;
   if p_action='claims.confirm' then
@@ -309,6 +311,27 @@ begin
     update public.cl_web_cars set revision=revision+1 where id=car.id;
     group_result:=jsonb_build_object('revision',revision_now+1,'results',results,'events',events);
     insert into public.cl_web_b2_commands(command_id,actor_uid,action,response) values(request_id,actor,p_action,group_result);
+    return group_result;
+  end if;
+
+  if p_action='sets.expand' then
+    if car.owner_uid<>actor then raise exception 'FORBIDDEN'; end if;
+    cmd_id:=(p->>'commandId')::uuid;
+    if cmd_id is null then raise exception 'INVALID_REQUEST'; end if;
+    select b.response into cached from public.cl_web_b2_commands b where b.command_id=cmd_id and b.actor_uid=actor and b.action='sets.expand';
+    if cached is not null then
+      if cached->>'car_id' is distinct from car.id::text or cached->>'added_count' is distinct from p->>'addCount' then raise exception 'INVALID_REQUEST'; end if;
+      return cached;
+    end if;
+    if clock_timestamp()>=car.cutoff then raise exception 'CAR_CLOSED'; end if;
+    if coalesce(p->>'addCount','') !~ '^[1-9][0-9]{0,2}$' then raise exception 'INVALID_EXPAND'; end if;
+    expand_count:=(p->>'addCount')::int;
+    if car.set_count+expand_count>100 then raise exception 'INVALID_EXPAND'; end if;
+    select coalesce(max(s.set_no),0) into max_set_no from public.cl_web_sets s where s.car_id=car.id;
+    insert into public.cl_web_sets(car_id,set_no,state) select car.id,g.n,'open' from generate_series(max_set_no+1,max_set_no+expand_count) as g(n);
+    update public.cl_web_cars c set set_count=c.set_count+expand_count,revision=c.revision+1 where c.id=car.id;
+    group_result:=jsonb_build_object('ok',true,'car_id',car.id,'added_count',expand_count,'new_count',car.set_count+expand_count,'from_set',max_set_no+1,'to_set',max_set_no+expand_count,'revision',revision_now+1);
+    insert into public.cl_web_b2_commands(command_id,actor_uid,action,response) values(cmd_id,actor,p_action,group_result);
     return group_result;
   end if;
 

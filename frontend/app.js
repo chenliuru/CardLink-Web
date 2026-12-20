@@ -1,10 +1,10 @@
 'use strict';
 const root=document.getElementById('app'), notice=document.getElementById('notice'), logout=document.getElementById('logout');
-let auth,db,flow,me,working=false,countdown;
+let auth,db,flow,me,working=false,countdown,thumbObserver;
 function el(tag,props={},...children){const n=document.createElement(tag);for(const [k,v] of Object.entries(props)){if(k==='onClick')n.addEventListener('click',v);else if(k==='onSubmit')n.addEventListener('submit',v);else if(k==='class')n.className=v;else if(v!==false&&v!=null)n.setAttribute(k,v===true?'':String(v));}for(const child of children.flat(Infinity)){if(child!=null)n.append(child instanceof Node?child:document.createTextNode(String(child)));}return n;}
 function button(label,fn,cls=''){return el('button',{type:'button',class:cls,onClick:()=>run(fn)},label);}
 function field(label,input){return [el('label',{for:input.id},label),input];}
-function panel(...items){clearInterval(countdown);root.replaceChildren(el('section',{class:'panel'},...items));}
+function panel(...items){clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));}
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
 function login(){
@@ -35,10 +35,21 @@ async function b2Rpc(action,p={}){const res=await db.rpc('cl_web_b2',{p_action:a
 function route(id){const u=new URL(location.href);u.search='';if(id)u.searchParams.set('car',id);history.replaceState(null,'',u.href);}
 function formatTime(value){return new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});}
 const cash=n=>CardLinkCars.money(n);
-function groupCard(c){return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},el('div',{class:'car-line'},el('strong',{},c.title),el('span',{class:'tag'},c.is_owner?'我创建的':'受邀车次')),el('p',{},c.artist+' · '+c.set_count+'套 · '+cash(c.total_cents)+'/套'),el('small',{},'车主：'+c.owner_name+' · 截车 '+formatTime(c.cutoff)));}
+function groupCard(c){
+ const thumb=el('div',{class:'car-thumb','data-car-id':c.id,'data-title':c.title},'加载卡面…');
+ return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},thumb,el('div',{class:'car-card-info'},el('strong',{},c.title),el('p',{},c.artist+' · '+c.set_count+'套 · '+cash(c.total_cents)+'/套'),el('small',{},'车主：'+c.owner_name),el('small',{},'截车 '+formatTime(c.cutoff))));
+}
+function loadCarThumbnails(){
+ const holders=[...root.querySelectorAll('.car-thumb')];
+ const load=async holder=>{try{const d=await b2Rpc('detail',{id:holder.dataset.carId});if(!holder.isConnected)return;if(!d.face){holder.textContent='暂无卡面';return;}const img=el('img',{src:d.face,alt:holder.dataset.title+'卡面',loading:'lazy'});img.addEventListener('error',()=>{holder.textContent='卡面加载失败';});holder.replaceChildren(img);}catch{if(holder.isConnected)holder.textContent='卡面加载失败';}};
+ if(typeof IntersectionObserver==='undefined'){holders.forEach(load);return;}
+ thumbObserver=new IntersectionObserver((entries,observer)=>{for(const entry of entries){if(entry.isIntersecting){observer.unobserve(entry.target);load(entry.target);}}},{rootMargin:'100px'});
+ holders.forEach(holder=>thumbObserver.observe(holder));
+}
 async function home(){
  route();const cars=await b2Rpc('list');
  panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),button('＋ 创建车次',()=>createForm(),'primary'),el('h2',{},'我创建的'),cars.filter(c=>c.is_owner).map(groupCard),cars.some(c=>c.is_owner)?null:el('p',{class:'empty'},'还没有创建车次。'),el('h2',{},'受邀车次'),cars.filter(c=>!c.is_owner).map(groupCard),cars.some(c=>!c.is_owner)?null:el('p',{class:'empty'},'通过车主的邀请链接进入车次。'),button('重新读取个人资料',start,'quiet'));
+ loadCarThumbnails();
 }
 function input(id,value='',type='text',extra={}){return el('input',{id,type,value,...extra});}
 function select(id,choices,selected){const node=el('select',{id},choices.map(([v,t])=>el('option',{value:v},t)));node.value=selected||choices[0][0];return node;}
@@ -50,18 +61,25 @@ async function imageData(file){
  try{const img=new Image();img.src=url;await img.decode();const ratio=Math.min(1,1000/Math.max(img.width,img.height));const cvs=document.createElement('canvas');cvs.width=Math.max(1,Math.round(img.width*ratio));cvs.height=Math.max(1,Math.round(img.height*ratio));const ctx=cvs.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cvs.width,cvs.height);ctx.drawImage(img,0,0,cvs.width,cvs.height);for(let q=.88;q>=.28;q-=.08){const data=cvs.toDataURL('image/jpeg',q);if(data.length<=450000)return data;}throw Error('图片压缩后仍过大，请换一张图片');}
  finally{URL.revokeObjectURL(url);}
 }
-function createForm(copy=null){
+// Only pricing fields are carried into a new car using a price template.
+function pricingTemplate(c){return {artist:c.artist,price_mode:c.price_mode,members:c.members.map(m=>c.price_mode==='rate'?{name:m.name,rate_units:m.rate_units}:{name:m.name,price_cents:m.price_cents}),total_cents:c.price_mode==='manual'?c.members.reduce((sum,m)=>sum+m.price_cents,0):null};}
+function createForm(copy=null,pricing=null){
  const title=input('title',copy?copy.title+'（复制）':'','text',{maxlength:60}), artist=input('artist',copy?.artist||'','text',{maxlength:60}), desc=textArea('desc',copy?.description||''), total=input('total',copy?(copy.total_cents/100).toFixed(2):'','text',{inputmode:'decimal',placeholder:'例如 180.00'}), count=input('count',copy?.set_count||1,'number',{min:1,max:100}), cutoff=input('cutoff',dateInput(),'datetime-local'), days=input('days',copy?.storage_days||30,'number',{min:1,max:365});
  const mode=select('mode',[['rate','倍率调价'],['manual','手动价格']],copy?.price_mode), seat=select('seat',[['squeeze','多带可挤'],['queue','先到先得']],copy?.seat_rule), returns=select('return',[['no_return','上车不退'],['before_formed','成车前可退']],copy?.return_rule), storage=select('storage',[['separate','每张卡单独计算'],['latest','按剩余小卡最后到货时间计算']],copy?.storage_mode);
- const faceInput=input('face','','file',{accept:'image/jpeg,image/png,image/webp'}), faceView=el('div',{class:'face-preview'}), rows=el('div',{class:'members-editor'}), preview=el('div',{class:'price-preview'});let face=null,loadingImage=false;
+ const faceInput=input('face','','file',{accept:'image/jpeg,image/png,image/webp'}), faceView=el('div',{class:'face-preview'}), rows=el('div',{class:'members-editor'}), preview=el('div',{class:'price-preview'});let face=copy?.face||null,loadingImage=false;
  const request_id=crypto.randomUUID();let memberRows=[];
  const updatePreview=()=>{try{const p=collectPrices();preview.textContent='总计 '+cash(p.reduce((s,m)=>s+m.price_cents,0))+' / 套';for(let i=0;i<p.length;i++)memberRows[i].result.textContent=cash(p[i].price_cents);}catch(e){preview.textContent=e.message;for(const r of memberRows)r.result.textContent='—';}};
  function collectPrices(){const cents=CardLinkCars.units(total.value,2,10000000,'套价');return CardLinkCars.calculate(cents,memberRows.map(r=>mode.value==='rate'?{name:r.name.value,rate_units:CardLinkCars.units(r.value.value,4,300000,'倍率')}:{name:r.name.value,price_cents:CardLinkCars.units(r.value.value,2,10000000,'成员价')}),mode.value);}
  function addMember(m={}){if(memberRows.length>=30)return;const name=input('mname-'+crypto.randomUUID(),m.name||'','text',{placeholder:'成员名称',maxlength:32}),value=input('mval-'+crypto.randomUUID(),mode.value==='rate'?String((m.rate_units??10000)/10000):m.price_cents!=null?String(m.price_cents/100):'0','text',{placeholder:mode.value==='rate'?'倍率':'成员价',inputmode:'decimal'}),result=el('span',{class:'member-result'},'—');const r={name,value,result};const remove=el('button',{type:'button',class:'remove',onClick:()=>{if(memberRows.length===1){tell('至少保留一个成员');return;}memberRows=memberRows.filter(x=>x!==r);r.row.remove();updatePreview();}},'删除');r.row=el('div',{class:'member-row'},name,value,result,remove);memberRows.push(r);rows.append(r.row);[name,value].forEach(x=>x.addEventListener('input',updatePreview));updatePreview();}
  mode.addEventListener('change',()=>{for(const r of memberRows){r.value.value=mode.value==='rate'?'1':'0';r.value.placeholder=mode.value==='rate'?'倍率':'成员价';}updatePreview();});total.addEventListener('input',updatePreview);
  faceInput.addEventListener('change',async()=>{loadingImage=true;face=null;faceView.textContent='正在处理图片…';try{if(faceInput.files.length){face=await imageData(faceInput.files[0]);faceView.replaceChildren(el('img',{src:face,alt:'待上传卡面'}),el('small',{},'卡面已选，随车次发布保存至云端'));}else faceView.textContent='';}catch(e){faceView.textContent=e.message;faceInput.value='';}finally{loadingImage=false;}});
+ function applyPricing(source){const template=pricingTemplate(source);artist.value=template.artist;mode.value=template.price_mode;memberRows=[];rows.replaceChildren();if(template.total_cents!=null)total.value=(template.total_cents/100).toFixed(2);template.members.forEach(addMember);updatePreview();}
+ if(face)faceView.replaceChildren(el('img',{src:face,alt:'沿用原车次卡面'}),el('small',{},'已沿用原车次卡面，可重新选择图片。'),button('移除卡面',()=>{face=null;faceInput.value='';faceView.replaceChildren();},'quiet'));
  (copy?.members||[{}]).forEach(addMember);
- const form=el('div',{class:'form-section'},button('‹ 返回我的车次',home,'quiet'),el('h1',{},copy?'复制车次':'创建车次'),el('p',{},'发布后成员名称、套价及调价不可修改。请先检查。'),...field('车次名称',title),...field('团体名称',artist),...field('卡面图片（可选）',faceInput),faceView,...field('车次说明（含付款与发货约定）',desc),el('div',{class:'grid2'},el('div',{},...field('整套价格（元）',total)),el('div',{},...field('计划套数',count))),...field('价格模式',mode),el('div',{class:'member-head'},'成员名称 / 倍率或单价 / 计算单价'),rows,button('＋ 添加成员',()=>addMember()),preview,...field('认领规则',seat),...field('退车规则',returns),...field('截车时间（北京时间）',cutoff),...field('囤货天数',days),...field('囤货期限计算',storage));
+ if(pricing)applyPricing(pricing);
+ const pricePicker=el('div',{class:'pricing-picker'});
+ const choosePricing=button('复制历史调价',async()=>{const cars=(await b2Rpc('list')).filter(c=>c.is_owner);if(!cars.length){tell('暂无可复制的历史调价');return;}const source=select('pricing-source',[['','请选择历史车次'],...cars.map(c=>[c.id,c.artist+' · '+c.title])],'');pricePicker.replaceChildren(el('label',{for:source.id},'历史车次'),source,button('应用调价',async()=>{if(!source.value)throw Error('请选择历史车次');const c=await b2Rpc('detail',{id:source.value});if(!c.is_owner)throw Error('仅可复制自己创建的车次调价');if(memberRows.some(r=>r.name.value.trim())&&!window.confirm('复制将替换团体、成员及调价设置，是否继续？'))return;applyPricing(c);tell('调价已复制，请确认新车套价及其他信息。');},'quiet'));},'quiet');
+ const form=el('div',{class:'form-section'},button('‹ 返回我的车次',home,'quiet'),el('h1',{},copy?'复制为新车':'创建车次'),el('p',{},'发布后成员名称、套价及调价不可修改。请先检查。'),...field('车次名称',title),...field('团体名称',artist),...field('卡面图片（可选）',faceInput),faceView,...field('车次说明（含付款与发货约定）',desc),el('div',{class:'grid2'},el('div',{},...field('整套价格（元）',total)),el('div',{},...field('计划套数',count))),...field('价格模式',mode),choosePricing,pricePicker,el('div',{class:'member-head'},'成员名称 / 倍率或单价 / 计算单价'),rows,button('＋ 添加成员',()=>addMember()),preview,...field('认领规则',seat),...field('退车规则',returns),...field('截车时间（北京时间）',cutoff),...field('囤货天数',days),...field('囤货期限计算',storage));
  const next=button('预览并确认发布',async()=>{if(loadingImage)throw Error('请等待图片处理完成');const members=collectPrices(),set_count=Number(count.value),storage_days=Number(days.value);if(!title.value.trim()||!artist.value.trim()||title.value.trim().length>60||artist.value.trim().length>60)throw Error('请填写车次名称及团体');if(!Number.isInteger(set_count)||set_count<1||set_count>100||!Number.isInteger(storage_days)||storage_days<1||storage_days>365)throw Error('请检查套数与囤货期限');const time=new Date(cutoff.value+':00+08:00');if(!Number.isFinite(+time)||time<=Date.now())throw Error('截车时间必须晚于当前时间');const payload={request_id,title:title.value.trim(),artist:artist.value.trim(),description:desc.value,set_count,total_cents:CardLinkCars.units(total.value,2,10000000,'套价'),members,price_mode:mode.value,seat_rule:seat.value,return_rule:returns.value,cutoff:time.toISOString(),storage_days,storage_mode:storage.value,face};
  panel(button('‹ 返回修改',()=>{root.firstElementChild.replaceChildren(form,next);}),el('h1',{},'确认发布'),el('h2',{},payload.title),el('p',{},payload.artist+' · '+payload.set_count+'套 · '+cash(payload.total_cents)+'/套'),face?el('img',{class:'cover',src:face,alt:'待发布卡面'}):null,priceList(members),el('p',{},'截车：'+formatTime(payload.cutoff)),el('div',{class:'status'},'发布后价格及成员名单将冻结。'),button('确认发布',async()=>{const res=await carRpc('create',payload);await detail(res.id);tell('车次已保存至云端');},'primary'));
  },'primary');
@@ -77,6 +95,19 @@ function reduceForm(c,id,byMember){
  box.append(button('按默认规则减套',()=>execute({targetCount:Number(target.value)}),'primary'),button('按选中套位减套',()=>{const setIds=[...box.querySelectorAll('.reduce-set:checked')].map(x=>Number(x.value));if(!setIds.length)throw Error('请先选择要取消的套位');return execute({setIds});},'quiet'));
  return box;
 }
+function expandForm(c,id,byMember){
+ if(!c.is_owner||Date.now()>=new Date(c.cutoff).getTime()||c.set_count>=100)return null;
+ const count=input('expand-count',1,'number',{min:1,max:100-c.set_count,step:1});
+ let pending=null;
+ const submit=button('确认追加套数',async()=>{
+  const n=Number(count.value);if(!Number.isInteger(n)||n<1||n>100-c.set_count)throw Error('请输入有效的追加套数（最多 '+(100-c.set_count)+' 套）');
+  if(!window.confirm('在原车次追加 '+n+' 套？原有认领、套号及锁车状态不变。'))return;
+  if(!pending||pending.n!==n)pending={n,commandId:crypto.randomUUID()};
+  try{await b2Rpc('sets.expand',{carId:c.id,addCount:n,commandId:pending.commandId});submit.disabled=true;pending=null;try{await detail(id,byMember);tell('已追加 '+n+' 套，排表已刷新。');}catch{tell('追加已完成，请刷新车次查看新排表。');}}
+  catch(e){if(String(e.message).includes('CAR_CLOSED'))throw Error('车次已截车，不能追加套数。可复制为新车。');throw e;}
+ },'primary');
+ return el('div',{class:'share-area expand-area'},el('h2',{},'复制车次（追加套数）'),el('p',{},'在原车次新增空套，沿用原调价、卡面和邀请链接，保留现有认领与锁车记录。'),...field('追加套数',count),submit);
+}
 async function detail(id,byMember=false){
  const c=await b2Rpc('detail',{id});route(id);const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.is_owner?CardLinkCars.inviteLink(location.href,c.invite):'';
@@ -89,10 +120,10 @@ async function detail(id,byMember=false){
  const historyRows=(c.claims||[]).filter(cl=>cl.status!=='ACTIVE').map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')+' · '+({SQUEEZED:'被挤',CANCELLED:'已取消',MOVED:'已顺延'}[cl.status]||cl.status)));
  const historyBox=historyRows.length?el('div',{class:'history-box'},el('h2',{},'认领历史'),...historyRows):null;
  const formed=c.sets.filter(s=>s.state==='formed');
- const reduceBox=reduceForm(c,id,byMember);
- const lockBox=c.is_owner&&formed.length?el('div',{class:'share-area'},el('h2',{},'分批锁车'),el('p',{},'只可锁定已成车套数，锁车后才能进入后续卡款阶段。'),...formed.map(s=>{const cb=el('input',{type:'checkbox',value:s.no});return el('label',{class:'consent'},cb,'第'+s.no+'套');}),button('锁定所选套数',async()=>{const ids=[...root.querySelectorAll('.share-area input[type=checkbox]:checked')].map(x=>Number(x.value));if(!ids.length)throw Error('请选择已成车套数');await b2Rpc('sets.lock',{carId:c.id,setIds:ids,commandId:crypto.randomUUID()});await detail(id,byMember);},'primary')):null;
+ const reduceBox=reduceForm(c,id,byMember),expandBox=expandForm(c,id,byMember);
+ const lockBox=c.is_owner&&formed.length?el('div',{class:'share-area lock-area'},el('h2',{},'分批锁车'),el('p',{},'只可锁定已成车套数，锁车后才能进入后续卡款阶段。'),...formed.map(s=>{const cb=el('input',{type:'checkbox',value:s.no});return el('label',{class:'consent'},cb,'第'+s.no+'套');}),button('锁定所选套数',async()=>{const ids=[...root.querySelectorAll('.lock-area input[type=checkbox]:checked')].map(x=>Number(x.value));if(!ids.length)throw Error('请选择已成车套数');await b2Rpc('sets.lock',{carId:c.id,setIds:ids,commandId:crypto.randomUUID()});await detail(id,byMember);},'primary')):null;
  const claimBox=claimForm(c,byMember);
- panel(button('‹ 我的车次',home,'quiet'),el('h1',{},c.title),el('p',{},c.artist+' · 车主：'+c.owner_name),c.face?el('img',{class:'cover',src:c.face,alt:'车次卡面'}):el('div',{class:'no-face'},'暂无卡面'),el('div',{class:'car-line'},el('strong',{},c.set_count+'套'),el('strong',{},cash(c.total_cents)+'/套')),el('p',{},'截车：'+formatTime(c.cutoff)),el('div',{class:'tags'},el('span',{class:'tag'},c.seat_rule==='squeeze'?'多带可挤':'先到先得'),el('span',{class:'tag'},c.return_rule==='no_return'?'上车不退':'成车前可退'),el('span',{class:'tag'},c.storage_days+'天囤货')),el('p',{},c.storage_mode==='latest'?'期限按剩余小卡最后一次到货计算':'每张卡分别计算囤货期限'),c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),el('div',{class:'car-line'},el('h2',{},'实时排表'),button('刷新',()=>detail(id,byMember),'quiet')),el('div',{class:'row'},button('按套查看',()=>detail(id,false),!byMember?'selected':''),button('按成员查看',()=>detail(id,true),byMember?'selected':'')),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},header.map(v=>el('th',{},v)))),el('tbody',{},tableRows.map(r=>el('tr',{},r.map((v,i)=>el(i?'td':'th',{},v))))))),claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),historyBox,reduceBox,lockBox,c.is_owner?el('div',{class:'share-area'},el('h2',{},'邀请车员'),el('p',{},'仅已开通内测的登录账号可打开。'),el('input',{readonly:true,value:share,'aria-label':'车次邀请链接'}),button('复制邀请链接',copyLink,'primary'),button('复制车次与调价',()=>createForm(c))):null);
+ panel(button('‹ 我的车次',home,'quiet'),el('h1',{},c.title),el('p',{},c.artist+' · 车主：'+c.owner_name),c.face?el('img',{class:'cover',src:c.face,alt:'车次卡面'}):el('div',{class:'no-face'},'暂无卡面'),el('div',{class:'car-line'},el('strong',{},c.set_count+'套'),el('strong',{},cash(c.total_cents)+'/套')),el('p',{},'截车：'+formatTime(c.cutoff)),el('div',{class:'tags'},el('span',{class:'tag'},c.seat_rule==='squeeze'?'多带可挤':'先到先得'),el('span',{class:'tag'},c.return_rule==='no_return'?'上车不退':'成车前可退'),el('span',{class:'tag'},c.storage_days+'天囤货')),el('p',{},c.storage_mode==='latest'?'期限按剩余小卡最后一次到货计算':'每张卡分别计算囤货期限'),c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),el('div',{class:'car-line'},el('h2',{},'实时排表'),button('刷新',()=>detail(id,byMember),'quiet')),el('div',{class:'row'},button('按套查看',()=>detail(id,false),!byMember?'selected':''),button('按成员查看',()=>detail(id,true),byMember?'selected':'')),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},header.map(v=>el('th',{},v)))),el('tbody',{},tableRows.map(r=>el('tr',{},r.map((v,i)=>el(i?'td':'th',{},v))))))),claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),historyBox,expandBox,reduceBox,lockBox,c.is_owner?el('div',{class:'share-area'},el('h2',{},'邀请车员'),el('p',{},'仅已开通内测的登录账号可打开。'),el('input',{readonly:true,value:share,'aria-label':'车次邀请链接'}),button('复制邀请链接',copyLink,'primary'),button('复制调价开新车',()=>createForm(null,c)),Date.now()>=new Date(c.cutoff).getTime()?button('复制为新车',()=>createForm(c)):null):null);
 }
 
 // Render a fresh server snapshot inside the claim-result dialog.
@@ -108,6 +139,7 @@ function claimForm(c,byMember=false){
  const counts=()=>Object.fromEntries(rows.map(r=>[r.name,r.count]));
  const total=el('div',{class:'claim-total','aria-live':'polite'});
  const dialogBody=el('div',{class:'claim-dialog-body'});
+ const renderDialog=(...items)=>dialogBody.replaceChildren(...items.flat(Infinity).filter(item=>item!=null));
  const dialog=el('dialog',{class:'claim-dialog','aria-labelledby':'claim-dialog-title'},dialogBody);
  let busy=false;
  const update=()=>{let n=0,amount=0;for(const r of rows){n+=r.count;amount+=r.count*r.price;r.value.textContent=String(r.count);r.minus.disabled=busy||r.count===0;r.plus.disabled=busy||r.count>=100;}total.replaceChildren(el('span',{},'共 '+n+' 张'),el('strong',{},cash(amount)));confirm.disabled=busy||n===0;};
@@ -123,11 +155,11 @@ function claimForm(c,byMember=false){
  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
  const heading=(title,desc)=>[el('h2',{id:'claim-dialog-title'},title),desc?el('p',{class:'claim-dialog-desc'},desc):null];
  const loadBoard=async()=>{try{return claimBoard(await b2Rpc('detail',{id:c.id}));}catch{return el('p',{class:'claim-dialog-desc'},'当前排表读取失败，请返回车次刷新后重试。');}};
- const resultRows=results=>el('div',{class:'claim-result-list'},...results.map(item=>{const reject=item.kind==='REJECTED';return el('div',{class:'claim-plan-row'},el('div',{},el('strong',{},'组合 '+item.member_ids.join('、')),el('small',{},item.victim?'将影响 '+item.victim.user_name+'（'+item.victim.member_ids.join('、')+'）':reject?'整组暂无符合车规的位置':'第'+item.set_no+'套')),el('span',{class:'claim-result-tag '+(reject?'failed':'ok')},reject?'未排入':item.kind==='SQUEEZE'?'可挤位':'可认领'));}));
- const showFailure=async(message)=>{dialogBody.replaceChildren(...heading('暂时无法认领',message),await loadBoard(),button('返回调整',close,'primary'));};
+ const resultRows=results=>el('div',{class:'claim-result-list'},...results.map(item=>{const reject=item.kind==='REJECTED';return el('div',{class:'claim-plan-row'},el('div',{},el('strong',{},'组合 '+item.member_ids.join('、')),el('small',{},item.victim?'第'+item.set_no+'套 · 将影响 '+item.victim.user_name+'（'+item.victim.member_ids.join('、')+'）':reject?'整组暂无符合车规的位置':'第'+item.set_no+'套')),el('span',{class:'claim-result-tag '+(reject?'failed':'ok')},reject?'未排入':item.kind==='SQUEEZE'?'可挤位':'可认领'));}));
+ const showFailure=async(message)=>{renderDialog(...heading('暂时无法认领',message),await loadBoard(),button('返回调整',close,'primary'));};
  const requestPreview=async(q)=>{const commandId=crypto.randomUUID();const plan=await b2Rpc('claims.preview',{carId:c.id,quantities:q,commandId});return {q,commandId,plan};};
  const showReview=async(q,changed=false)=>{
-  dialogBody.replaceChildren(...heading('正在确认排位','正在读取最新认领情况…'));
+  renderDialog(...heading('正在确认排位','正在读取最新认领情况…'));
   let current;
   try{current=await requestPreview(q);}catch(e){await showFailure(String(e.message).includes('CAR_CLOSED')?'车次已截车，无法新增认领。':'排位查询未成功，请查看当前排表后重试。');return;}
   const plan=current.plan,results=plan.results||[],failed=results.filter(x=>x.kind==='REJECTED'),accepted=Number(plan.accepted_count)||0;
@@ -142,7 +174,7 @@ function claimForm(c,byMember=false){
     const changedResult=actualCount!==accepted||actual.some((x,i)=>x.kind!==results[i]?.kind||x.set_no!==results[i]?.set_no);
     if(changedResult){
      // A committed response is authoritative; never resubmit it automatically.
-     dialogBody.replaceChildren(...heading('认领已处理','实际成功 '+actualCount+' 张，请查看最终排表。'),resultRows(actual),await loadBoard(),button('完成',async()=>{for(const r of rows)r.count=0;update();close();try{await detail(c.id,byMember);}catch{tell('认领已处理，排表暂未刷新，请手动刷新查看。');}},'primary'));
+     renderDialog(...heading('认领已处理','实际成功 '+actualCount+' 张，请查看最终排表。'),resultRows(actual),await loadBoard(),button('完成',async()=>{for(const r of rows)r.count=0;update();close();try{await detail(c.id,byMember);}catch{tell('认领已处理，排表暂未刷新，请手动刷新查看。');}},'primary'));
     }else{
      // The RPC completed; a later detail refresh failure must not offer another claim.
      for(const r of rows)r.count=0;
@@ -157,7 +189,7 @@ function claimForm(c,byMember=false){
     else{errorBox.textContent='提交结果暂未确认。请重试确认或返回刷新排表。';submit.disabled=false;}
    }finally{busy=false;update();}
   },'primary');
-  dialogBody.replaceChildren(...heading(accepted?failed.length?'部分可认领':'确认认领组合':'认领失败',changed?'排表已变化，请重新检查并确认。':summary),changed?el('p',{class:'claim-dialog-desc'},summary):null,resultRows(results),board,accepted?el('div',{class:'claim-total'},el('span',{},'本次可认领 '+accepted+' 张'),el('strong',{},cash(plan.price_cents))):null,errorBox,accepted?el('div',{class:'claim-dialog-actions'},button('返回修改',close,'quiet'),submit):button('返回调整',close,'primary'));
+  renderDialog(...heading(accepted?failed.length?'部分可认领':'确认认领组合':'认领失败',changed?'排表已变化，请重新检查并确认。':summary),changed?el('p',{class:'claim-dialog-desc'},summary):null,resultRows(results),board,accepted?el('div',{class:'claim-total'},el('span',{},'本次可认领 '+accepted+' 张'),el('strong',{},cash(plan.price_cents))):null,errorBox,accepted?el('div',{class:'claim-dialog-actions'},button('返回修改',close,'quiet'),submit):button('返回调整',close,'primary'));
  };
  const confirm=button('确认认领',async()=>{if(!Object.values(counts()).some(n=>n>0))return;busy=true;update();dialog.showModal();try{await showReview(counts());}finally{busy=false;update();}},'primary claim-confirm');
  update();

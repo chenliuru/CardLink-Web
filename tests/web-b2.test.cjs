@@ -36,7 +36,7 @@ function harness({plans,confirmReplies=[],latest}){
   const node=(tag,props={},...children)=>({
     tag,...props,children:children.flat(Infinity).filter(x=>x!=null),disabled:!!props.disabled,textContent:'',
     append(...items){this.children.push(...items.flat(Infinity).filter(x=>x!=null));},
-    replaceChildren(...items){this.children=items.flat(Infinity).filter(x=>x!=null);},
+    replaceChildren(...items){this.children=items.map(x=>typeof x==='object'&&x!==null?x:String(x));},
     addEventListener(){},focus(){},showModal(){this.open=true;},close(){this.open=false;}
   });
   const find=(n,p)=>n&&typeof n==='object'?(p(n)?n:n.children?.map(x=>find(x,p)).find(Boolean)):undefined;
@@ -68,7 +68,7 @@ test('quantity defaults to zero, +/- updates totals, and confirmation computes p
   assert.match(h.text(h.form),/¥30.00/);
   await confirm.onClick();
   assert.equal(h.dialog.open,true);assert.equal(h.calls.length,1);assert.equal(h.calls[0].action,'claims.preview');
-  assert.ok(h.button('确认提交'));assert.match(h.text(h.dialog),/可认领 1 张/);
+  assert.ok(h.button('确认提交'));assert.match(h.text(h.dialog),/可认领 1 张/);assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);
   await h.button('确认提交').onClick();
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm']);
   assert.equal(h.calls[1].p.commandId,h.calls[0].p.commandId);
@@ -80,7 +80,7 @@ test('fully rejected claim shows the latest live board and cannot submit',async(
   const latest={id:'test',sets:[{no:1,state:'open'}],members:[{name:'1',price_cents:3000},{name:'2',price_cents:2500}],claims:[{set_no:1,user_name:'小林',status:'ACTIVE',member_ids:['1']}]};
   const h=harness({plans:[plan(2,[failed],0,0)],latest});
   h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('确认认领').onClick();
-  assert.match(h.text(h.dialog),/认领失败/);assert.match(h.text(h.dialog),/当前排表/);assert.match(h.text(h.dialog),/小林/);assert.match(h.text(h.dialog),/空位/);
+  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/认领失败/);assert.match(h.text(h.dialog),/当前排表/);assert.match(h.text(h.dialog),/小林/);assert.match(h.text(h.dialog),/空位/);
   assert.equal(h.button('确认提交'),undefined);assert.equal(h.button('确认可认领的组合'),undefined);
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','detail']);
   await h.button('返回调整').onClick();
@@ -90,7 +90,7 @@ test('fully rejected claim shows the latest live board and cannot submit',async(
 test('partially successful groups require explicit approval and show rejected group and actual board',async()=>{
   const partial=[good,failed],h=harness({plans:[plan(3,partial,1,3000)],confirmReplies:[{results:partial}]});
   h.byAria('1增加数量').onClick();h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('确认认领').onClick();
-  assert.match(h.text(h.dialog),/部分可认领/);assert.match(h.text(h.dialog),/未排入/);assert.match(h.text(h.dialog),/当前排表/);
+  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/部分可认领/);assert.match(h.text(h.dialog),/未排入/);assert.match(h.text(h.dialog),/当前排表/);
   assert.equal(h.button('确认提交'),undefined);assert.equal(h.calls.filter(x=>x.action==='claims.confirm').length,0);
   await h.button('确认可认领的组合').onClick();
   const request=h.calls.find(x=>x.action==='claims.confirm');assert.equal(request.p.digest,'d3');assert.equal(request.p.quantities['1'],2);assert.equal(h.refreshed.length,1);
@@ -105,4 +105,29 @@ test('stale confirmation displays changed placement and never silently submits i
   await h.button('确认提交').onClick();
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm','claims.preview','detail','claims.confirm']);
   assert.equal(h.calls[4].p.revision,2);assert.equal(h.calls[4].p.commandId,'2');
+});
+
+test('pricing template retains group/member pricing only, not the car or its orders',()=>{
+  const vm=require('node:vm'),source=app.slice(app.indexOf('function pricingTemplate('),app.indexOf('function createForm('));
+  const ctx=vm.createContext({});vm.runInContext(source,ctx);
+  const rate={id:'old',title:'old title',artist:'TWS',price_mode:'rate',total_cents:10000,set_count:3,members:[{name:'1',rate_units:15000,price_cents:6000},{name:'2',rate_units:10000,price_cents:4000}],face:'data:image/jpeg;base64,test',claims:[{id:'old-claim'}]};
+  const run=c=>JSON.parse(JSON.stringify(ctx.pricingTemplate(c)));
+  assert.deepEqual(run(rate),{artist:'TWS',price_mode:'rate',total_cents:null,members:[{name:'1',rate_units:15000},{name:'2',rate_units:10000}]});
+  assert.deepEqual(run({...rate,price_mode:'manual'}),{artist:'TWS',price_mode:'manual',total_cents:10000,members:[{name:'1',price_cents:6000},{name:'2',price_cents:4000}]});
+});
+test('append sets is separate from pricing and preserves historical set identifiers',()=>{
+  assert.ok(app.includes("b2Rpc('sets.expand'"));
+  assert.ok(app.includes("button('复制调价开新车',()=>createForm(null,c))"));
+  assert.ok(app.includes("button('复制为新车',()=>createForm(c))"));
+  assert.ok(sql.includes("p_action='sets.expand'"));
+  assert.ok(sql.includes('max(s.set_no)'));
+  assert.ok(sql.includes("clock_timestamp()>=car.cutoff"));
+  assert.ok(sql.includes("'sets.cutoff','sets.expand'"));
+});
+test('list renders picture placeholder and loads permission-checked detail for both groups',()=>{
+  assert.ok(app.includes("class:'car-thumb','data-car-id':c.id"));
+  assert.ok(app.includes("b2Rpc('detail',{id:holder.dataset.carId})"));
+  assert.ok(app.includes("holder.replaceChildren(img)"));
+  assert.ok(app.includes("cars.filter(c=>c.is_owner).map(groupCard)"));
+  assert.ok(app.includes("cars.filter(c=>!c.is_owner).map(groupCard)"));
 });
