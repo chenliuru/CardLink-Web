@@ -42,7 +42,7 @@ function harness({plans,confirmReplies=[],latest}){
   const find=(n,p)=>n&&typeof n==='object'?(p(n)?n:n.children?.map(x=>find(x,p)).find(Boolean)):undefined;
   const text=n=>typeof n==='object'&&n?String(n.textContent||'')+(n.children||[]).map(text).join(' '):String(n??'');
   let uuid=0;
-  const c={id:'test',sets:[{no:1,state:'open'},{no:2,state:'open'}],members:[{name:'1',price_cents:3000},{name:'2',price_cents:2500}],claims:[]};
+  const c={id:'test',set_count:2,sets:[{no:1,state:'open'},{no:2,state:'open'}],members:[{name:'1',price_cents:3000},{name:'2',price_cents:2500}],claims:[]};
   const ctx=vm.createContext({el:node,button:(label,fn,cls)=>node('button',{class:cls,onClick:fn},label),cash:n=>'¥'+(n/100).toFixed(2),crypto:{randomUUID:()=>String(++uuid)},
     b2Rpc:async(action,p)=>{calls.push({action,p});if(action==='claims.preview'){const res=plans.shift();if(res instanceof Error)throw res;return res;}if(action==='detail')return latest||c;if(action==='claims.confirm'){const res=confirmReplies.shift();if(res instanceof Error)throw res;return res||{results:[{member_ids:['1'],kind:'VACANT',set_no:1}]};}throw Error(action);},
     detail:async(id)=>refreshed.push(id),tell:s=>notices.push(s)
@@ -130,4 +130,15 @@ test('list renders picture placeholder and loads permission-checked detail for b
   assert.ok(app.includes("holder.replaceChildren(img)"));
   assert.ok(app.includes("cars.filter(c=>c.is_owner).map(groupCard)"));
   assert.ok(app.includes("cars.filter(c=>!c.is_owner).map(groupCard)"));
+});
+
+test('each member quantity is capped at the published number of sets',()=>{
+  const h=harness({plans:[]});const plus=h.byAria('1增加数量');
+  plus.onClick();plus.onClick();plus.onClick();
+  assert.equal(h.byAria('1认领数量').textContent,'2');
+  assert.equal(plus.disabled,true);
+  assert.equal(h.byAria('2增加数量').disabled,false);
+  h.byAria('1减少数量').onClick();
+  assert.equal(plus.disabled,false);
+  assert.match(h.text(h.form),/每位成员最多选择 2 张/);
 });

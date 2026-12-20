@@ -50,3 +50,17 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .pricing-picker:empty{display:none}
 .expand-area,.lock-area{border-top:1px solid #eeeaf3;padding-top:4px}
 @media(max-width:360px){.car-card{grid-template-columns:66px minmax(0,1fr);gap:10px}.car-thumb{width:66px;height:85px}}
+
+/* App-native confirmations, consistent with the claim result sheet. */
+.action-dialog{color:#25233c;outline:none}
+.action-dialog .claim-dialog-actions{margin-top:18px}
+.action-summary{background:#f6f4fa;border:1px solid #e9e5f0;border-radius:12px;padding:12px;margin:12px 0;color:#514680;overflow-wrap:anywhere}
+.action-count{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.action-count strong{font-size:18px;font-weight:750}
+.action-summary p{font-size:13px;margin:6px 0 0;color:#6c687b}
+.action-dialog textarea{display:block;min-height:88px;font-size:16px}
+.action-dialog label{font-size:14px}
+.action-error{font-size:13px;color:#a44242;margin:6px 0 0}
+.action-error:empty{display:none}
+.action-dialog .action-danger{background:#a34248;color:white}
+.claim-limit{margin:0 0 4px;font-size:13px}
