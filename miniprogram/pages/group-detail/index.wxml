@@ -1,0 +1,41 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="panel muted">正在加载车次…</view>
+  <block wx:else>
+    <view class="panel">
+      <view class="title">{{group.title}}</view>
+      <view class="muted">{{group.artist}} · {{group.owner_name}} · {{group.storage_days}} 天囤货期</view>
+      <view class="muted">车规：{{group.squeeze?'多带可挤（严格更多冷位）':'不可挤位'}}</view>
+      <view wx:if="{{group.is_owner}}" class="owner-actions"><button class="small-button" bindtap="cutoff">结束认领</button></view>
+    </view>
+    <view wx:if="{{group.stage==='拼车中'}}" class="panel">
+      <view class="tile-title">数量认领</view>
+      <view class="muted claim-tip">输入每个成员想要的数量，系统会按规则拆组并分配空位。</view>
+      <view wx:for="{{group.members}}" wx:key="id" class="quantity-row">
+        <view class="quantity-name"><view class="tile-title">{{item.name}}</view><view class="muted">{{item.type}} · ¥{{item.price}}</view></view>
+        <button class="quantity-button" data-id="{{item.id}}" data-delta="-1" bindtap="changeQuantity">−</button>
+        <input class="quantity-input" type="number" value="{{quantities[item.id]}}" data-id="{{item.id}}" bindinput="onQuantityInput" />
+        <button class="quantity-button" data-id="{{item.id}}" data-delta="1" bindtap="changeQuantity">＋</button>
+      </view>
+      <button class="button button-primary" loading="{{previewLoading}}" bindtap="previewClaim">预览认领</button>
+      <view wx:if="{{preview}}" class="preview-box">
+        <view class="tile-title">预览结果</view>
+        <view class="muted">预计接受 {{preview.acceptedCount}} 张 · ¥{{preview.amountYuan}}</view>
+        <view wx:for="{{preview.results}}" wx:key="index" class="preview-line">
+          <text>{{item.kind==='REJECTED'?'无法安排':'已安排'}} {{item.memberIds.length}} 张</text>
+          <text class="muted">{{item.kind}}</text>
+        </view>
+        <button class="button button-primary" loading="{{commitLoading}}" bindtap="confirmClaim">确认认领</button>
+      </view>
+    </view>
+    <view wx:for="{{sets}}" wx:key="sn" class="panel">
+      <view class="row"><view class="tile-title">第 {{item.sn}} 套</view><text class="tag">{{item.state}}</text><button wx:if="{{group.is_owner && item.state==='FORMED'}}" class="small-button" data-set-id="{{item.id}}" bindtap="lockSet">锁车</button></view>
+      <view class="slot-grid">
+        <view wx:for="{{item.slots}}" wx:for-item="slot" wx:key="index" class="slot {{slot.mine?'mine':''}} {{slot.claim?'busy':''}}">
+          <view class="tile-title">{{slot.member.name}}</view>
+          <view class="muted">{{slot.member.type}} · ¥{{slot.member.price}}</view>
+          <view class="muted">{{slot.claim?slot.claim.nickname:(slot.member.protect?'车主自留':'空位')}}</view>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>

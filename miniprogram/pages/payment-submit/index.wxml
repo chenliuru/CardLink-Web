@@ -1,0 +1,9 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="panel muted">正在加载账单…</view>
+  <block wx:else>
+    <view class="panel"><view class="title">提交付款凭证</view><view class="muted">合并付款金额应覆盖选中账单。付款后由对应车主人工核款，平台不进行支付回调或自动退款。</view></view>
+    <view class="panel"><view class="tile-title">已选账单</view><view wx:for="{{bills}}" wx:key="id" class="row bill-line"><text>{{item.kind==='CARD'?'卡款':'补款'}}</text><text>¥{{item.amountYuan}}</text></view><view class="total">应付 ¥{{expectedAmountYuan}}</view></view>
+    <view class="panel"><view class="form-label">付款方式</view><radio-group bindchange="onMethodChange"><label class="radio"><radio value="WECHAT" checked="{{method==='WECHAT'}}" /> 微信</label><label class="radio"><radio value="ALIPAY" checked="{{method==='ALIPAY'}}" /> 支付宝</label><label class="radio"><radio value="OTHER" checked="{{method==='OTHER'}}" /> 其他</label></radio-group><view class="form-label">实际付款金额（元）</view><input class="input" type="digit" value="{{actualAmount}}" placeholder="请输入实际付款金额" bindinput="onAmountInput" /><view class="form-label">付款凭证</view><button class="button" bindtap="chooseProof">{{proofName||'选择付款截图'}}</button><view class="muted proof-note">凭证会上传到 CloudBase Storage，服务端只保存 file ID。</view></view>
+    <button class="button button-primary" loading="{{submitting}}" bindtap="submit">提交待核款</button>
+  </block>
+</view>

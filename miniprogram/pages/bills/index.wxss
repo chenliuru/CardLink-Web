@@ -1,0 +1,1 @@
+.bill-select{padding-top:16rpx}.overdue{color:#9b3b3b;background:#fff1f1}.bill-actions{position:sticky;bottom:16rpx;box-shadow:0 -4rpx 20rpx #24223712}.bill-actions .button{margin-top:16rpx}

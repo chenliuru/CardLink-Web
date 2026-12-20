@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CardLink 交互原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Microsoft YaHei",sans-serif;color:#253044;background:#eaeef1;font-size:14px}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #7368af;outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}.shell{width:min(100%,440px);min-height:100dvh;background:#f5f6f9;margin:auto;display:flex;flex-direction:column;box-shadow:0 0 50px #26334515}.top{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;padding:17px 19px 11px;background:white;border-bottom:1px solid #e9e9ed;gap:8px}.brand{font-size:23px;font-weight:800;letter-spacing:-.7px}.sub{font-size:11px;color:#787e8e;display:block}.top button{border:1px solid #e4e2ec;background:#fff;border-radius:10px;padding:8px 10px;font-size:12px}.main{padding:18px 16px 110px;flex:1}.nav{position:fixed;bottom:0;z-index:4;display:grid;grid-template-columns:repeat(4,1fr);width:min(100%,440px);padding:9px 5px max(14px,env(safe-area-inset-bottom));background:white;border-top:1px solid #e7e7ed;box-shadow:0 -6px 24px #24345509}.nav button{background:none;border:0;color:#737b8f;display:grid;gap:3px;justify-items:center;padding:7px 2px;font-size:12px}.nav button.active{font-weight:750;color:#6256a1}.nav span{font-size:21px;line-height:24px}.panel{background:#fff;border:1px solid #e6e8ef;border-radius:15px;padding:15px;margin:0 0 12px}.hero{background:#e9e6f7;border-color:#e9e6f7;color:#31275c}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.stack{display:grid;gap:10px}.muted{color:#737b8c;font-size:12px;line-height:1.6}.big{font-size:26px;line-height:1.2;font-weight:750}.heading{font-size:19px;font-weight:750;margin:0 0 14px}.title{font-size:16px;font-weight:700}.tag{display:inline-block;border-radius:7px;padding:4px 8px;background:#edf0f4;font-size:11px;color:#60687a}.tag.ok{background:#e6f3ea;color:#34634d}.tag.warn{background:#f9efdb;color:#8b5e1f}.primary,.secondary{border-radius:10px;padding:10px 13px;font-weight:650}.primary{background:#6658aa;color:#fff;border:1px solid #6658aa}.secondary{background:#fff;color:#514777;border:1px solid #dbd8e9}.full{width:100%;margin-top:10px}.bare{border:0;background:transparent;color:#6658aa;padding:3px;font-weight:650}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stats button{border:0;background:#fff;border-radius:12px;text-align:left;padding:12px 8px;color:#293249;min-height:75px}.stats b{display:block;font-size:23px}.stats small{font-size:11px;color:#737b8c}.line{border-top:1px solid #eee;margin:12px 0}.thumb{width:54px;height:67px;flex:none;background:#e6e3f1;border:1px solid #dad6e9;color:#79748d;border-radius:9px;display:grid;place-items:center;font-size:12px}.fill{flex:1;min-width:0}.steps{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.steps button{border:1px solid #ddd;background:white;border-radius:20px;padding:6px 11px;color:#667}.steps button.on{background:#e8e3f6;color:#534391;border-color:#e8e3f6}.tablewrap{overflow:auto}.table{display:grid;grid-template-columns:52px repeat(6,minmax(44px,1fr));gap:3px;font-size:11px}.cell{padding:8px 2px;min-height:34px;background:#eceef3;border-radius:6px;display:grid;place-items:center;text-align:center}.occ{background:#e8e5f5;color:#574680}.mine{background:#dbecdf;color:#3c6b4d}.cell.head{background:none;color:#788090}.count{display:flex;align-items:center;gap:8px}.count button{border:1px solid #ddd;border-radius:8px;background:#fff;width:32px;height:32px;font-size:17px}.count strong{min-width:22px;text-align:center}.section{margin:18px 0 9px;color:#4c5265;font-weight:700;font-size:13px}.warnbox{background:#fff4df;border:1px solid #f1d6a5;padding:12px;border-radius:12px;color:#7c5722;margin:10px 0}.greenbox{background:#e6f2eb;border:1px solid #d1e7d8;padding:12px;border-radius:12px;color:#36664b;margin:10px 0}label{display:block;font-size:12px;font-weight:650;margin:10px 0 4px}input[type=text],input[type=number],select{width:100%;border:1px solid #dfe1e9;background:#fff;padding:9px;border-radius:9px;font-size:14px}input[type=checkbox]{accent-color:#6658aa;width:18px;height:18px}.notice{font-size:11px;text-align:center;color:#777f8d;padding:9px 12px;background:#f0eff5}.empty{text-align:center;padding:28px 15px;color:#7a8190}.small{font-size:12px}.back{margin-bottom:12px}.fixed{position:sticky;bottom:80px;background:white;border:1px solid #dedee9;box-shadow:0 2px 14px #2a324312;padding:12px;border-radius:13px;margin-top:15px}.demo{font-size:12px;text-align:center;color:#6b6778;margin-top:5px}.overflow{overflow-wrap:anywhere} @media(min-width:800px){.guide{display:block;position:fixed;top:45px;left:calc(50% + 245px);width:200px;font-size:12px;line-height:1.7;color:#596277}.guide h3{font-size:14px}.guide li{margin:6px 0}}@media(max-width:799px){.guide{display:none}}
+</style></head><body>
+<div class="shell"><div class="top"><div><div class="brand">CardLink</div><span class="sub" id="roleText"></span></div><div class="row"><button id="switch"></button><button id="msg">消息 <b id="msgCount"></b></button></div></div><div class="notice">交互原型 · 模拟数据 · 不发生真实付款或发货</div><main class="main" id="main"></main><nav class="nav" id="nav"></nav></div>
+<aside class="guide"><h3>体验路径</h3><ol><li>团员：我的车 → 车次详情 → 上车 → 预览组合</li><li>团员：仓库 → 选卡 → 申请发货 → 遗漏提醒</li><li>切换车主 → 车次 → 新建车次</li><li>工作台 → 待核款</li><li>履约 → 发货单</li></ol><p>这是页面交互验证，不是实际小程序；刷新可重置数据。</p></aside>
+<script>
+const $=a=>document.getElementById(a), members=['1','2','3','4','5','6'], prices=[36,30,30,36,24,24], labels={member:['我的车','账单','仓库','我的'],owner:['工作台','车次','履约','我的']}, icons={member:['▦','¥','▣','◎'],owner:['▤','▦','▣','◎']};
+let role='member',tab=0,page='',backPage='',q=[0,0,0,0,0,0],mode='set',confirmedGroup=[],selection=[true,false,false],shipment=false,shipmentStatus='',shipPaid=false,shipSettled=false,shipItems=[],paid=false,settled=false,lockedSets=new Set(),closedAfterCancel=new Set(),cancelHistory=[],selectedCancel=null,retreatRule='上车不退',news=3,created=[],chosenIds=[],currentTotal=180,ratios=[1.2,1,1,1.2,.8,.8],formName='TWS YZY 2.0 特典车',setCount=3,previewOpen=false,orderFilter='全部',carFilter='进行中';
+const warehouse=[{id:1,t:'YZY 1.0 特典车',m:'成员1 × 2',n:2,date:'12月1日'},{id:2,t:'Makestar 特典车',m:'成员3 × 2',n:2,date:'12月10日'},{id:3,t:'Soundwave 特典车',m:'成员5 × 1',n:1,date:'12月20日'}];
+// Rebuild mock seats from chronological claims using the same allocator as live claims.
+const seedClaims=[['小鱼',[1]],['芋圆',[2]],['布丁',[3]],['小七',[4]],['小桃',[5]],['小林',[6]],['小七',[3]],['小熊',[6]],['小林',[1]],['芋圆',[4]]];
+function makeSeedBoard(){let board=Array.from({length:3},()=>Array(6).fill(''));for(const [actor,group] of seedClaims){const p=plans([group],actor,board);if(p.results[0].idx==null)throw Error('Invalid mock claim');board=p.board}return board}
+let currentSeats=makeSeedBoard();
+const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const money=n=>'¥'+Number(n).toFixed(2);
+function btn(t,action,kind='primary',full=false,disabled=false){return '<button class="'+kind+(full?' full':'')+'" onclick="'+action+'" '+(disabled?'disabled':'')+'>'+t+'</button>'}
+function tag(t,type=''){return '<span class="tag '+type+'">'+t+'</span>'}
+function panel(s,extra=''){return '<section class="panel '+extra+'">'+s+'</section>'}
+function stat(s){return '<div class="stats">'+s.map(x=>'<button onclick="'+x[2]+'"><b>'+x[1]+'</b><small>'+x[0]+'</small></button>').join('')+'</div>'}
+function heading(t){return '<h1 class="heading">'+t+'</h1>'}
+function navTo(i){tab=i;page='';render()}
+function go(p){backPage=page;page=p;render();window.scrollTo(0,0)}
+function back(){page='';render();window.scrollTo(0,0)}
+function summaryCar(t,caption,action,status,cl=''){return panel('<div class="row"><div class="thumb">卡面</div><div class="fill"><div class="title">'+esc(t)+'</div><div class="muted">'+caption+'</div>'+tag(status,cl)+'</div>'+btn('查看',action,'bare')+'</div>')}
+function rowLink(t,n,a){return '<div class="row" style="padding:10px 0"><div class="fill">'+t+'</div><span class="muted">'+n+'</span>'+btn('›',a,'bare')+'</div>'}
+function table(){let seats=currentSeats.map(x=>x.slice());const matrix=mode==='set'?seats:members.map((_,i)=>seats.map(s=>s[i]));let html='<div class="tablewrap"><div class="table" style="grid-template-columns:52px repeat('+(mode==='set'?6:3)+',minmax(44px,1fr))"><div class="cell head">'+(mode==='set'?'套数':'成员')+'</div>';html+=(mode==='set'?members:['第1套','第2套','第3套']).map(m=>'<div class="cell head">'+m+'</div>').join('');matrix.forEach((r,i)=>{html+='<div class="cell head">'+(mode==='set'?'第'+(i+1)+'套':'成员'+(i+1))+'</div>'+r.map((v,j)=>'<div class="cell '+(v==='我'?'mine':v?'occ':'')+'">'+(v||(closedAfterCancel.has(mode==='set'?i:j)?'已取消':'空位'))+'</div>').join('')});return html+'</div></div>'}
+function setFormed(i){return currentSeats[i]?.every(Boolean)===true}
+function formedCount(){return currentSeats.filter(r=>r.every(Boolean)).length}
+function pendingLockIds(){return currentSeats.map((_,i)=>i).filter(i=>setFormed(i)&&!lockedSets.has(i))}
+function setStatus(i){return closedAfterCancel.has(i)?(lockedSets.has(i)?'已锁车 · 部分取消':'已成车 · 部分取消'):lockedSets.has(i)?'已锁车':setFormed(i)?'已成车 · 待锁车':'拼车中'}
+function canClaim(){return currentSeats.some((r,i)=>!r.every(Boolean)&&!closedAfterCancel.has(i)&&!lockedSets.has(i))}
+function carStatus(){return closedAfterCancel.size?'部分订单取消':lockedSets.size===currentSeats.length?'全部锁车':formedCount()===currentSeats.length?'全部成车':'拼车中'}
+function lockSets(ids){
+ if(role!=='owner')return;
+ const pending=pendingLockIds().filter(i=>ids.includes(i));
+ pending.forEach(i=>lockedSets.add(i));news+=pending.length;render()
+}
+function setManage(){
+ const pending=pendingLockIds();
+ return currentSeats.map((r,i)=>'<div class="row" style="padding:12px 0;border-bottom:1px solid #eee"><div class="fill"><b>第'+(i+1)+'套</b><div class="muted">已认领 '+r.filter(Boolean).length+'/'+r.length+' · '+setStatus(i)+'</div></div>'+btn(lockedSets.has(i)?'已锁车':setFormed(i)?'锁车':closedAfterCancel.has(i)?'停止认领':'未成车','lockSets(['+i+'])','secondary',false,!pending.includes(i))+'</div>').join('')+btn(pending.length?'锁定全部待锁车套数（'+pending.length+'）':'暂无待锁车套数','lockSets(pendingLockIds())','primary',true,!pending.length)
+}
+function setStatusSummary(){return currentSeats.map((_,i)=>'第'+(i+1)+'套：'+setStatus(i)).join('；')}
+function homeMember(){return heading('我的拼车')+panel('<div class="row"><div><div class="muted">待处理事项</div><div class="big">5</div></div>'+tag('本周')+'</div><div class="line"></div>'+stat([['待付款',paid||settled?0:2,'navTo(1)'],['待核款',(paid?1:0)+(shipPaid?1:0),'navTo(1)'],['待合邮',shipment?0:5,'navTo(2)']]),'hero')+'<div class="row"><div class="section">参与中的车次</div><span class="muted">按车次查看</span></div>'+summaryCar('TWS YZY 1.0 特典车','芋圆66号 · 3套 · '+formedCount()+'套成车 · '+lockedSets.size+'套锁车','go(\'detail\')',carStatus(),formedCount()===currentSeats.length?'ok':'warn')+summaryCar('Makestar 特典车','芋圆66号 · 2张已到货','navTo(2)','已到货','ok')+summaryCar('Soundwave 特典车','奶油小铺 · 运输中','navTo(2)','运输中')}
+function homeOwner(){return heading('车主工作台')+panel('<div class="row"><div><div class="muted">进行中车次</div><div class="big">'+(3+created.length)+'</div></div>'+btn('＋ 开车','go(\'create\')')+'</div><div class="line"></div>'+stat([['待锁车',pendingLockIds().length,'go(\'manage\')'],['待核款',(paid?1:0)+(shipPaid?1:0),'go(\'review\')'],['发货单',shipment?1:0,'navTo(2)']]),'hero')+panel('<div class="title">待办事项</div>'+rowLink('已成车待锁车',pendingLockIds().length+'套','go(\'manage\')')+rowLink('付款核验',(paid||shipPaid)?((paid?1:0)+(shipPaid?1:0))+'笔待确认':'暂无','go(\'review\')')+rowLink('发货单',shipment?'1笔':'暂无','navTo(2)'))+'<div class="section">进行中</div>'+summaryCar('TWS YZY 1.0 特典车','3套 · '+formedCount()+'套成车 · '+lockedSets.size+'套已锁','go(\'manage\')',carStatus(),formedCount()===currentSeats.length?'ok':'warn')}
+function cars(){return heading('我的车次')+btn('＋ 新建车次','go(\'create\')','primary',true)+'<div class="section"></div><div class="steps">'+['进行中','草稿','已结束'].map(t=>btn(t,"carFilter='"+t+"';render()",'secondary '+(carFilter===t?'on':''))).join('')+'</div>'+(carFilter==='进行中'?summaryCar('TWS YZY 1.0 特典车','3套 · '+formedCount()+'套成车 · '+lockedSets.size+'套已锁','go(\'manage\')',carStatus(),formedCount()===currentSeats.length?'ok':'warn')+created.map(c=>summaryCar(c.name,c.sets+'套 · 模拟已发布','go(\'newdetail\')','拼车中','warn')).join(''):panel('<div class="empty">暂无'+carFilter+'车次</div>'))}
+function detail(owner=false){return '<div class="back">'+btn('‹ 返回','back()','bare')+'</div>'+heading('TWS YZY 1.0 特典车')+panel('<div class="row"><div class="thumb" style="width:75px;height:90px">整套卡面</div><div class="fill"><div class="title">3套 · 180元/套</div><div class="muted">车主：芋圆66号<br>12月25日 22:00 截车<br>上车不退 · 多带可挤</div>'+tag(formedCount()+'套成车 · '+lockedSets.size+'套已锁车','ok')+'</div></div>')+panel('<div class="row"><div class="title">实时排表</div><span class="muted">模拟数据</span></div><div class="steps" style="margin-top:12px">'+btn('按套查看',"mode='set';render()",'secondary '+(mode==='set'?'on':''))+btn('按成员查看',"mode='member';render()",'secondary '+(mode==='member'?'on':''))+'</div>'+table()+'<div class="muted" style="margin-top:10px">'+setStatusSummary()+'。已成车套数不可挤位；部分取消的套数不重新开放。</div>')+(owner?panel('<div class="title">车次管理</div>'+setManage()+rowLink('采购与到货进度','','go(\'procurement\')')+rowLink('导出车次Excel','',"exportOpen('car','all','manage')")+rowLink('订单管理','','go(\'orders\')')+rowLink('核款工作台','','go(\'review\')')+rowLink('履约管理','','navTo(2)')):panel('<div class="title">成员单价</div><div class="muted">'+prices.map((p,i)=>members[i]+' ¥'+p).join(' · ')+'</div>'+btn(!canClaim()?'停止认领':'选择数量上车','startClaim()','primary',true,!canClaim())+btn('我的认领订单',"go('orders')",'secondary',true)+btn('采购与到货进度',"go('procurement')",'secondary',true)))}
+function listOrders(){
+ return currentSeats.flatMap((r,i)=>[...new Set(r.filter(Boolean))].map(name=>({i,name,group:r.map((v,j)=>v===name?j+1:0).filter(Boolean)}))).filter(o=>role==='owner'||o.name==='我')
+}
+function orderAmount(o){return o.group.reduce((t,m)=>t+prices[m-1],0)}
+function canCancelOrder(o){return role==='owner'||(o.name==='我'&&retreatRule==='成车前可退'&&!setFormed(o.i)&&!lockedSets.has(o.i)&&!closedAfterCancel.has(o.i))}
+function orderCard(o,index,history=false){
+ const state=history?'已取消':setStatus(o.i);
+ return panel('<div class="row"><b>第'+(o.i+1)+'套 · '+(role==='owner'?esc(o.name):'我的认领')+'</b>'+tag(state,history?'warn':'')+'</div><div class="muted">成员 '+o.group.join('、')+' · '+o.group.length+'张</div><div class="row" style="margin-top:12px"><b>'+money(orderAmount(o))+'</b>'+(history?'<span class="muted">保留历史 · 私下处理款项</span>':btn('取消订单','openCancel('+index+')','secondary'))+'</div>')
+}
+function orders(){
+ const active=listOrders(),history=cancelHistory.filter(o=>role==='owner'||o.name==='我');
+ return btn('‹ 返回车次',role==='owner'?"go('manage')":"go('detail')",'bare')+heading(role==='owner'?'订单管理':'我的认领订单')+
+ (active.length?active.map((o,i)=>orderCard(o,i)).join(''):panel('<div class="empty">暂无有效认领订单</div>'))+
+ (history.length?'<div class="section">取消记录</div>'+history.map(o=>orderCard(o,0,true)).join(''):'')
+}
+function openCancel(index){selectedCancel=listOrders()[index]||null;if(selectedCancel)go('cancelOrder')}
+function cancelOrderPage(){
+ const o=selectedCancel;
+ if(!o)return btn('返回订单','go(\'orders\')','primary',true);
+ const allowed=canCancelOrder(o),frozen=setFormed(o.i)||lockedSets.has(o.i)||closedAfterCancel.has(o.i);
+ return btn('‹ 返回订单',"go('orders')",'bare')+heading('取消订单')+
+ panel('<b>第'+(o.i+1)+'套 · '+esc(o.name)+'</b><div class="muted">成员 '+o.group.join('、')+' · '+o.group.length+'张</div><div class="big">'+money(orderAmount(o))+'</div>')+
+ (allowed?'<div class="warnbox">'+(frozen?'该套已经成车或锁车。取消后保留历史，不重新开放认领。':'取消后释放该组合站位，其他认领不受影响。')+'<br>请事先沟通；涉及款项由双方私下解决。</div>'+btn('确认取消订单','confirmOrderCancel()','primary',true):'<div class="warnbox">本车次为'+retreatRule+'，或该套已成车，不能自行取消订单。请私下联系车主芋圆66号处理。</div>'+btn('返回订单',"go('orders')",'primary',true))
+}
+function confirmOrderCancel(){
+ const o=selectedCancel;
+ if(!o||!canCancelOrder(o))return;
+ const live=listOrders().find(x=>x.i===o.i&&x.name===o.name&&x.group.join(',')===o.group.join(','));
+ if(!live)return;
+ if(o.group.some(m=>{const a=arrivals[o.i+'-'+(m-1)];return a&&shipItems.includes(a.id)})){alert('该订单关联有效发货单，请先处理发货单，不能直接取消。');return}
+ o.group.forEach(m=>{const k=o.i+'-'+(m-1),a=arrivals[k];if(a){const wi=warehouse.findIndex(w=>w.id===a.id);if(wi>=0){warehouse.splice(wi,1);selection.splice(wi,1)}delete arrivals[k]}});
+ if(setFormed(o.i)||lockedSets.has(o.i))closedAfterCancel.add(o.i);
+ o.group.forEach(m=>{currentSeats[o.i][m-1]=''});
+ cancelHistory.unshift({...o,by:role});selectedCancel=null;news++;go('orders')
+}
+function claim(){return btn('‹ 返回详情','go(\'detail\')','bare')+heading('选择认领数量')+panel('<div class="muted">无需手动选择套数，系统自动拆组排位。</div>'+members.map((m,i)=>'<div class="row" style="padding:11px 0;border-bottom:1px solid #eee"><div class="fill"><b>成员'+m+'</b><div class="muted">'+money(prices[i])+'</div></div><div class="count">'+btn('−','change('+i+',-1)','secondary',false,q[i]===0)+'<strong>'+q[i]+'</strong>'+btn('+','change('+i+',1)','secondary',false,q[i]>=3)+'</div></div>').join('')+'' )+panel('<div class="row"><span>共 '+q.reduce((a,b)=>a+b,0)+'张</span><b>'+money(q.reduce((s,n,i)=>s+n*prices[i],0))+'</b></div>'+btn('查看拆组及排位预览','go(\'preview\')','primary',true,!q.some(Boolean)))}
+function startClaim(){if(!canClaim())return;q=members.map(()=>0);go('claim')}
+function change(i,d){q[i]=Math.max(0,Math.min(3,q[i]+d));render()}
+function groups(){return Array.from({length:Math.max(0,...q)},(_,j)=>members.map((m,i)=>q[i]>j?Number(m):0).filter(Boolean))}
+function plans(gs,actor='我',source=currentSeats){let board=source.map(r=>r.slice()),results=[];for(const g of gs){const open=(r)=>!r.every(Boolean)&&!closedAfterCancel.has(board.indexOf(r))&&!lockedSets.has(board.indexOf(r)),fits=(r)=>g.every(m=>!r[m-1]);let idx=board.findIndex(r=>open(r)&&r.includes(actor)&&fits(r));let type='追加空位',victim='',moved=-1,old=[];if(idx<0){idx=board.findIndex(r=>open(r)&&fits(r));type='空位认领'}if(idx<0){type='挤位';idx=board.findIndex(r=>{if(!open(r))return false;const x=[...new Set(g.map(m=>r[m-1]).filter(Boolean))];if(x.length!==1||x[0]===actor)return false;const owned=r.map((v,i)=>v===x[0]?i+1:0).filter(Boolean);return owned.every(m=>g.includes(m))&&g.length>owned.length});if(idx>=0){victim=board[idx][g.find(m=>board[idx][m-1])-1];old=board[idx].map((v,i)=>v===victim?i+1:0).filter(Boolean)}}if(idx<0){results.push({idx:null,type:'未排入'});continue}g.forEach(m=>board[idx][m-1]=actor);if(victim){moved=board.findIndex((r,j)=>j!==idx&&open(r)&&old.every(m=>!r[m-1]));if(moved>=0)old.forEach(m=>board[moved][m-1]=victim)}results.push({idx,type,victim,moved,old})}return {results,board}}
+function preview(){let gs=groups(),ps=plans(gs).results;let valid=gs.filter((g,i)=>ps[i].idx!=null);return btn('‹ 返回修改数量',"go('claim')",'bare')+heading('确认认领组合')+panel('<div class="row"><b>计划 '+q.reduce((a,b)=>a+b,0)+'张 · '+gs.length+'组</b>'+tag('排位预览')+'</div>'+gs.map((g,i)=>{let p=ps[i];return '<div class="line"></div><div class="row"><div><b>组合 '+g.join('')+'</b><div class="muted">'+g.length+'张 · '+money(g.reduce((s,m)=>s+prices[m-1],0))+'</div></div>'+tag(p.idx==null?'未排入':'第'+(p.idx+1)+'套 · '+p.type,p.idx==null?'warn':'ok')+'</div>'+(p.victim?'<div class="warnbox">挤掉 '+p.victim+'（'+p.old.join('')+'）；'+(p.moved>=0?'原组合顺延至第'+(p.moved+1)+'套':'无完整空位，原组合取消')+'。其他已占站位不受影响。</div>':'')}).join(''))+(valid.length===0?'<div class="warnbox">当前没有合法空位或挤位方案，请调整认领组合。</div>':valid.length<gs.length?'<div class="warnbox">仅部分组合可以排入。确认后只提交可排入组合。</div>':'')+panel('<div class="muted">原型模拟空位优先、追加、单套挤位及顺延；实际多人并发仍需后端验证。</div><div class="row"><b>本次可认领 '+valid.flat().length+'张</b><b>'+money(valid.flat().reduce((s,m)=>s+prices[m-1],0))+'</b></div>'+btn('确认可排入的组合','confirmClaim()','primary',true,valid.length===0))}
+function confirmClaim(){let gs=groups(),plan=plans(gs),ps=plan.results;confirmedGroup=gs.filter((g,i)=>ps[i].idx!=null);if(!confirmedGroup.length)return;const before=formedCount();currentSeats=plan.board;news+=formedCount()-before;q=[0,0,0,0,0,0];go('success')}
+function success(){return panel('<div class="greenbox"><b>模拟认领成功</b><div>认领 '+confirmedGroup.flat().length+'张 · 等待成车、锁车</div></div>'+btn('查看最新排表','go(\'detail\')','primary',true))}
+function shipFee(){return 8+shipItems.reduce((n,id)=>n+warehouse.find(c=>c.id===id).n,0)*0.2}
+function submitShipment(){if(shipment||!selection.some(Boolean))return;shipItems=warehouse.filter((_,i)=>selection[i]).map(c=>c.id);shipment=true;shipmentStatus='待补邮';go('shipped')}
+function shippingBill(){return btn('‹ 返回账单','back()','bare')+heading('补邮账单')+panel('<div class="big">'+money(shipFee())+'</div>'+tag(shipmentStatus,'warn')+'<div class="line"></div><div>国内邮费 ¥8.00 · 包装费 ¥0.20/张（示例）</div><div class="muted">收款码区域仅为占位，不发生交易。</div><div class="thumb" style="width:120px;height:120px;margin:14px auto">收款码区域</div>'+btn(shipSettled?'已确认收款':shipPaid?'已提交待核款':'模拟上传补邮凭证',"shipPaid=true;shipmentStatus='待核款';render()",'primary',true,shipPaid||shipSettled))}
+function shipBillCard(){if(!shipment||!(orderFilter==='全部'||orderFilter===(shipSettled?'已付款':shipPaid?'待核款':'待付款')))return '';return panel('<div class="row"><b>补邮 · 合邮发货单</b>'+tag(shipSettled?'已付款':shipPaid?'待核款':'待付款','warn')+'</div><div class="big">'+money(shipFee())+'</div>'+btn('查看补邮账单',"go('shippingBill')",'primary',true))}
+function bills(){return heading('我的账单')+'<div class="steps">'+['全部','待付款','待核款','已付款'].map(t=>btn(t,"orderFilter='"+t+"';render()",'secondary '+(orderFilter===t?'on':''))).join('')+'</div>'+(orderFilter==='全部'||orderFilter===(settled?'已付款':paid?'待核款':'待付款')?panel('<div class="row"><b>卡款 · Makestar 特典车</b>'+tag(settled?'已付款':paid?'待核款':'待付款','warn')+'</div><div class="big" style="margin:12px 0">¥96.00</div><div class="muted">收款车主：芋圆66号</div>'+btn(paid||settled?'查看凭证记录':'查看付款信息','go(\'bill\')','primary',true)):(shipBillCard()?'':panel('<div class="empty">暂无相关账单</div>')))+shipBillCard()}
+function bill(){return btn('‹ 返回账单','back()','bare')+heading('付款账单')+panel('<div class="big">¥96.00</div>'+tag(settled?'已付款':paid?'待核款':'待付款','warn')+'<div class="line"></div><div>车主：芋圆66号</div><div class="muted">此处只展示收款信息占位，不提供真实付款。</div><div class="thumb" style="width:120px;height:120px;margin:14px auto">收款码区域</div>'+btn(settled?'已确认收款':paid?'已模拟上传凭证':'模拟上传付款凭证','paid=true;render()','primary',true,paid||settled))}
+function review(){return btn('‹ 返回','back()','bare')+heading('待核款')+(paid?panel('<div class="row"><b>团员 小鱼</b>'+tag('待核款','warn')+'</div><div class="big">¥96.00</div><div class="thumb" style="width:130px;height:90px;margin:12px auto">凭证占位</div>'+btn('模拟确认核款','paid=false;settled=true;render()','primary',true)+btn('模拟驳回','paid=false;render()','secondary',true)):(shipPaid?'':panel('<div class="empty">没有待核款凭证。可先切换团员端模拟上传。</div>')))+(shipPaid?panel('<div class="row"><b>团员 小鱼 · 补邮</b>'+tag('待核款','warn')+'</div><div class="big">'+money(shipFee())+'</div><div class="thumb" style="width:130px;height:90px;margin:12px auto">凭证占位</div>'+btn('确认补邮核款',"shipPaid=false;shipSettled=true;shipmentStatus='待打包';render()",'primary',true)+btn('驳回付款凭证',"shipPaid=false;shipmentStatus='待补邮';render()",'secondary',true)):'')}
+function stock(){return heading('我的仓库')+panel('<div class="row"><div><div class="title">芋圆66号</div><div class="muted">30天囤货 · 按最后到货计算</div></div>'+tag(shipment?'有发货申请':'5张可申请','ok')+'</div><div class="line"></div>'+warehouse.map((c,i)=>'<div class="row" style="padding:9px 0"><input type="checkbox" aria-label="选择'+c.t+'" '+(selection[i]?'checked':'')+' '+(shipItems.includes(c.id)?'disabled':'')+' onchange="selection['+i+']=this.checked;render()"><div class="thumb">卡面</div><div class="fill"><b>'+c.t+'</b><div class="muted">'+c.m+' · '+c.date+'到货</div><div class="muted">统一期限 1月19日</div></div></div>').join('')+btn(shipment?'查看发货单':'申请合邮发货',shipment?"go('shipReview')":"go('ship')",'primary',true,!shipment&&!selection.some(Boolean)))}
+function ship(){let n=warehouse.reduce((s,c,i)=>s+(selection[i]?c.n:0),0),rest=warehouse.filter((_,i)=>!selection[i]);return btn('‹ 返回仓库','back()','bare')+heading('确认发货申请')+panel('<b>本次申请 '+n+'张</b>'+warehouse.filter((_,i)=>selection[i]).map(c=>'<div class="line"></div><div class="row"><span>'+c.t+'</span><b>'+c.n+'张</b></div>').join('')+'<div class="line"></div><div class="muted">收货地址：示例地址（原型不采集真实地址）</div>')+(rest.length?'<div class="warnbox"><b>还有 '+rest.reduce((s,c)=>s+c.n,0)+'张可发货的小卡未选中</b>'+rest.map(c=>'<div class="small">'+c.t+' · '+c.m+'</div>').join('')+'<p>部分发货后统一囤货期限可能重新计算。</p>'+btn('全部加入',"selection=warehouse.map(()=>true);render()",'primary',true)+btn('返回重新选择','back()','secondary',true)+'</div>':'<div class="greenbox">本车主处可发货的小卡已全部选中。</div>')+btn(rest.length?'确认继续囤货并提交':'提交模拟发货申请','submitShipment()','primary',true)}
+function fulfillment(){return heading('履约管理')+panel('<div class="row"><div class="title">发货单</div>'+btn('导出表格',"exportOpen('owner','progress','fulfillment')",'bare')+'</div>'+(shipment?'<div class="line"></div><div class="row"><b>小鱼 · '+warehouse.filter(c=>shipItems.includes(c.id)).reduce((n,c)=>n+c.n,0)+'张</b>'+tag(shipmentStatus,'warn')+'</div>'+btn('查看发货单',"go('shipReview')",'primary',true):'<div class="empty">暂无发货单。切换团员端提交申请即可自动生成。</div>'))+panel('<b>囤货统计</b><div class="muted">按团员查看到货、期限与发货记录。</div>')}
+function shipReview(){return btn('‹ 返回','back()','bare')+heading('发货单详情')+panel('<b>小鱼 · '+shipmentStatus+'</b>'+warehouse.filter(c=>shipItems.includes(c.id)).map(c=>'<div class="line"></div><div class="row"><span>'+c.t+'</span>'+c.n+'张</div>').join('')+'<div class="line"></div><b>补邮 '+money(shipFee())+'</b><div class="muted">发货申请已生效，无需额外审批。</div>'+(role==='member'&&!shipSettled?btn('查看补邮账单',"go('shippingBill')",'primary',true):role==='owner'&&shipPaid?btn('前往核款',"go('review')",'primary',true):role==='owner'&&shipmentStatus==='待打包'?btn('标记已打包',"shipmentStatus='已打包';render()",'primary',true):role==='owner'&&shipmentStatus==='已打包'?'<label>快递单号</label><input type="text" value="'+esc(trackingNumber)+'" oninput="trackingNumber=this.value" placeholder="输入模拟快递单号">'+btn('标记已发货','dispatchShipment()','primary',true):'<div class="muted">当前状态：'+shipmentStatus+(shipmentStatus==='已发货'?' · '+esc(trackingNumber):'')+'</div>'))}
+function profile(){return heading('我的')+panel('<div class="title">小鱼</div><div class="muted">同一账号可参与拼车或创建车次</div>'+btn(role==='member'?'切换车主端':'切换团员端','toggle()','secondary',true))+panel((role==='member'?['常用地址','个人消费统计','消息设置']:['团体及调价模板','收款信息','邮费及打包模板','囤货规则','消息设置']).map(t=>'<div style="padding:12px 0;border-bottom:1px solid #eee">'+t+' <span class="muted" style="float:right">后续原型</span></div>').join(''))+(ownerOnly()?panel(rowLink('数据导出（Excel）','',"exportOpen('owner','all','profile')")):'')}
+function form(){let valid=ratios.every(x=>Number.isFinite(x)&&x>=0)&&Math.abs(ratios.reduce((a,b)=>a+b,0)-6)<1e-6&&currentTotal>0&&formName.trim()&&setCount>0;return btn('‹ 返回','back()','bare')+heading('新建车次')+panel('<label>车次名称</label><input type="text" value="'+esc(formName)+'" onchange="formName=this.value;render()"><label>卡面</label><div class="thumb" style="width:100%;height:68px">卡面上传位置（原型）</div><label>团体</label><div>TWS · 6位成员</div><label>整套价格（元）</label><input type="number" min="0" value="'+currentTotal+'" onchange="currentTotal=Number(this.value);render()"><label>计划套数</label><input type="number" min="1" step="1" value="'+setCount+'" onchange="setCount=Number(this.value);render()">')+panel('<div class="row"><b>倍率调价</b>'+btn('复制往期调价','ratios=[1.2,1,1,1.2,.8,.8];render()','bare')+'</div>'+ratios.map((r,i)=>'<div class="row" style="margin-top:10px"><span>成员'+(i+1)+'</span><input aria-label="成员'+(i+1)+'倍率" style="width:90px" type="number" step=".1" value="'+r+'" onchange="ratios['+i+']=Number(this.value);render()"><b>'+money(currentTotal*r/6)+'</b></div>').join('')+'<div class="line"></div>倍率合计 '+ratios.reduce((a,b)=>a+b,0).toFixed(2)+' / 6'+(!valid?'<div class="warnbox">请检查套数、套价、名称及倍率。</div>':'')+btn('预览车次','go(\'createPreview\')','primary',true,!valid))}
+function createPreview(){return btn('‹ 返回编辑','go(\'create\')','bare')+heading('发布前确认')+panel('<b>'+esc(formName)+'</b><div class="muted">整套 '+money(currentTotal)+' · '+setCount+'套 · 多带可挤（示例）</div><div class="line"></div>'+ratios.map((r,i)=>'<div class="row"><span>成员'+(i+1)+'</span><b>'+money(currentTotal*r/6)+'</b></div>').join('')+'<div class="warnbox">原型不发布真实车次。正式版需完整配置车规、截车时间、图片及付款说明；发布后价格不可修改。</div>'+btn('模拟发布','created.push({name:formName,sets:setCount});navTo(1)','primary',true))}
+let procurementRecords=[],purchaseImage=null,purchaseNote='',arrivals={},exportScope='car',exportType='all',exportName='',exportOrigin='manage',trackingNumber='';
+const carTitle='TWS YZY 1.0 特典车', signedOwner='芋圆66号';
+function dateLabel(d=new Date()){return d.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}
+function ownerOnly(){return role==='owner'}
+function readPurchaseImage(input){
+ if(!ownerOnly())return;
+ const f=input.files&&input.files[0];if(!f)return;
+ if(!/^image\/(png|jpeg|webp|gif)$/.test(f.type)||f.size>5*1024*1024){alert('请选择不超过5MB的 JPG、PNG、WebP 或 GIF 图片');input.value='';return}
+ const r=new FileReader();
+ r.onload=()=>{if(!ownerOnly())return;purchaseImage={name:f.name,data:r.result};render()};
+ r.onerror=()=>alert('读取图片失败，请重新选择。');r.readAsDataURL(f);
+}
+function publishPurchase(){
+ if(!ownerOnly()||!purchaseImage)return;
+ procurementRecords.unshift({type:'已下单',image:purchaseImage,description:purchaseNote.trim(),time:dateLabel(),by:signedOwner});
+ purchaseImage=null;purchaseNote='';news++;render()
+}
+function publishTransit(){
+ if(!ownerOnly()||!procurementRecords.length||!purchaseNote.trim())return;
+ procurementRecords.unshift({type:'运输进度',description:purchaseNote.trim(),time:dateLabel(),by:signedOwner});
+ purchaseNote='';news++;render()
+}
+function activeCards(){return currentSeats.flatMap((r,i)=>r.map((name,j)=>name?{key:i+'-'+j,i,j,name}:null).filter(Boolean))}
+function arrivalFor(c){return arrivals[c.key]?.name===c.name?arrivals[c.key]:null}
+function registerArrival(key){
+ if(!ownerOnly())return;
+ const c=activeCards().find(x=>x.key===key);
+ if(!c||!lockedSets.has(c.i)||arrivalFor(c))return;
+ const now=new Date();const id=100+Number(c.i)*members.length+c.j;
+ arrivals[key]={name:c.name,time:dateLabel(now),id};
+ if(c.name==='我')warehouse.push({id,t:carTitle,m:'成员'+members[c.j]+' × 1',n:1,date:now.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}),owner:signedOwner,cardKey:key});
+ selection=warehouse.map((w,i)=>Boolean(selection[i]));news++;render();
+}
+function arriveSet(i){
+ if(!ownerOnly()||!lockedSets.has(i))return;
+ activeCards().filter(c=>c.i===i&&!arrivalFor(c)).forEach(c=>registerArrival(c.key))
+}
+function cardShipState(c){
+ const a=arrivalFor(c);
+ if(!a)return '未到货';
+ if(!shipItems.includes(a.id))return '待发货申请';
+ return shipmentStatus||'待补邮';
+}
+function procurementPage(){
+ const cards=activeCards(),n=cards.filter(c=>arrivalFor(c)).length;
+ return btn('‹ 返回车次',role==='owner'?"go('manage')":"go('detail')",'bare')+heading('采购与到货进度')+
+ panel('<div class="row"><b>采购进度</b>'+tag(procurementRecords[0]?.type||'待采购','ok')+'</div><div class="muted">已到货 '+n+'/'+cards.length+' 张有效认领</div>')+
+ (ownerOnly()?panel('<b>上传下单凭证</b><label>选择下单记录截图</label><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange="readPurchaseImage(this)">'+(purchaseImage?'<img alt="待发布凭证" src="'+esc(purchaseImage.data)+'" style="width:100%;max-height:250px;object-fit:contain;margin-top:8px;border-radius:8px"><div class="muted">'+esc(purchaseImage.name)+'</div>':'')+'<label>采购/运输说明</label><textarea rows="3" style="width:100%;border:1px solid #ddd;border-radius:8px;padding:8px" placeholder="填写下单说明或运输进度" oninput="purchaseNote=this.value">'+esc(purchaseNote)+'</textarea>'+btn('发布下单记录','publishPurchase()','primary',true,!purchaseImage)+btn('发布运输进度','publishTransit()','secondary',true,!procurementRecords.length)):'')+
+ panel('<b>下单及运输记录</b>'+(procurementRecords.length?procurementRecords.map(r=>'<div class="line"></div><div class="row"><b>'+esc(r.type)+'</b><span class="muted">'+esc(r.time)+'</span></div><div>'+esc(r.description)+'</div>'+(r.image?'<img alt="已发布下单凭证" src="'+esc(r.image.data)+'" style="width:100%;max-height:400px;object-fit:contain;border-radius:8px;margin-top:8px">':'' )).join(''):'<div class="empty">车主尚未上传下单记录。</div>'))+
+ panel('<b>小卡到货明细</b>'+currentSeats.map((r,i)=>{
+  const own=cards.filter(c=>c.i===i&&(ownerOnly()||c.name==='我'));
+  if(!own.length)return '';
+  return '<div class="line"></div><div class="row"><b>第'+(i+1)+'套</b>'+(ownerOnly()?btn('本套全部到货','arriveSet('+i+')','secondary',false,!lockedSets.has(i)||own.every(c=>arrivalFor(c))):'')+'</div>'+
+  own.map(c=>'<div class="row" style="padding:8px 0"><div class="fill">成员'+members[c.j]+' · '+esc(c.name)+'<div class="muted">'+(arrivalFor(c)?esc(arrivalFor(c).time)+' · '+cardShipState(c):'未到货')+'</div></div>'+(ownerOnly()?btn(arrivalFor(c)?'已到货':'登记到货',"registerArrival('"+c.key+"')",'secondary',false,!lockedSets.has(i)||Boolean(arrivalFor(c))):tag(arrivalFor(c)?'已到货':'未到货',arrivalFor(c)?'ok':''))+'</div>').join('')
+ }).join('')+(ownerOnly()?'<div class="muted">原型按已锁车的有效站位登记到货；正式版还需按成员数量批量分配。</div>':''))
+}
+function dispatchShipment(){
+ if(!ownerOnly()||shipmentStatus!=='已打包'||!trackingNumber.trim())return;
+ shipmentStatus='已发货';news++;render();
+}
+function exportOpen(scope='owner',type='all',origin='profile'){
+ if(!ownerOnly())return;
+ exportScope=scope;exportType=type;exportOrigin=origin;exportName='';go('exportPage')
+}
+function reportSheets(){
+ if(!ownerOnly())throw Error('只有车主可导出');
+ const isAll=exportScope==='owner',has=t=>exportType==='all'||exportType===t,
+ nameOK=n=>!exportName.trim()||String(n).includes(exportName.trim());
+ const sheets=[{name:'导出说明',rows:[['车主','范围','数据类型','导出时间','备注'],[signedOwner,isAll?'当前车主已知示例记录':carTitle,exportType,dateLabel(),'模拟数据；当前车次排表与独立历史样例并非完整真实订单。不得作为实际收款或打单依据。']]}];
+ if(has('orders')){
+  sheets.push({name:'实时排表',rows:[['套数','套状态',...members.map(m=>'成员'+m)],...currentSeats.map((r,i)=>[i+1,setStatus(i),...r.map(v=>v|| (closedAfterCancel.has(i)?'已取消':'空位'))])]});
+  sheets.push({name:'认领及取消记录',rows:[['车次','套号','车员','成员组合','数量','预计卡款(元)','订单状态','套状态','说明'],...listOrders().filter(o=>nameOK(o.name)).map(o=>[carTitle,o.i+1,o.name,o.group.join('、'),o.group.length,orderAmount(o),'有效',setStatus(o.i),'预计卡款不是已实收']),...cancelHistory.filter(o=>nameOK(o.name)).map(o=>[carTitle,o.i+1,o.name,o.group.join('、'),o.group.length,orderAmount(o),'已取消',setStatus(o.i),'款项私下处理'])]});
+ }
+ if(has('progress')){
+  sheets.push({name:'采购记录',rows:[['车次','节点','发布时间','车主','说明','凭证文件名'],...procurementRecords.map(r=>[carTitle,r.type,r.time,r.by,r.description,r.image?.name||''])]});
+  sheets.push({name:'到货及发货明细',rows:[['车次','套号','成员','车员','到货状态','到货时间','发货状态','物流单号'],...activeCards().filter(c=>nameOK(c.name)).map(c=>[carTitle,c.i+1,members[c.j],c.name,arrivalFor(c)?'已到货':'未到货',arrivalFor(c)?.time||'',cardShipState(c),shipmentStatus==='已发货'&&shipItems.includes(arrivalFor(c)?.id)?trackingNumber:''])]});
+  const eligible=warehouse.filter(w=>w.owner===signedOwner||w.id===1||w.id===2);
+  if(isAll){
+   sheets.push({name:'历史示例仓库',rows:[['来源车次','车员','卡明细','数量','到货日期','发货状态','说明'],...eligible.filter(w=>w.id<100&&nameOK('小鱼')).map(w=>[w.t,'小鱼',w.m,w.n,w.date,shipItems.includes(w.id)?shipmentStatus:'待发货申请','独立示例历史记录'])]});
+   const selected=eligible.filter(w=>shipItems.includes(w.id));
+   sheets.push({name:'发货打包清单',rows:[['来源车次','车员','卡明细','数量','发货状态','物流单号','说明'],...selected.filter(w=>nameOK(w.id>=100?'我':'小鱼')).map(w=>[w.t,w.id>=100?'我':'小鱼',w.m,w.n,shipmentStatus,shipmentStatus==='已发货'?trackingNumber:'','示例地址未采集真实联系方式'])]});
+  }
+ }
+ if(has('bills')){
+  const rows=[['车次或对象','车员','费用类别','金额(元)','核款状态','说明']];
+  if(isAll&&nameOK('小鱼')){
+   rows.push(['Makestar 特典车','小鱼','卡款',96,settled?'已付款':paid?'待核款':'待付款','独立模拟账单']);
+   if(shipment&&shipItems.every(id=>warehouse.some(w=>w.id===id&&(w.owner===signedOwner||w.id===1||w.id===2))))rows.push(['合邮发货单','小鱼','补邮',Number(shipFee().toFixed(2)),shipSettled?'已付款':shipPaid?'待核款':'待付款','示例费用，无真实付款']);
+  }
+  sheets.push({name:'账单及补邮',rows});
+ }
+ return sheets
+}
+function exportPage(){
+ if(!ownerOnly())return heading('仅车主可导出');
+ const sheets=reportSheets();
+ return btn('‹ 返回','go(exportOrigin)','bare')+heading('导出 Excel')+
+ panel('<label>导出范围</label><select onchange="exportScope=this.value;render()"><option value="car" '+(exportScope==='car'?'selected':'')+'>当前车次</option><option value="owner" '+(exportScope==='owner'?'selected':'')+'>当前车主记录（含历史示例）</option></select><label>表格内容</label><select onchange="exportType=this.value;render()">'+[['all','全部'],['orders','排表和认领订单'],['progress','采购、到货、囤货和发货'],['bills','账单和补邮']].map(x=>'<option value="'+x[0]+'" '+(exportType===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+'</select><label>车员昵称（可选，排表不筛选）</label><input type="text" value="'+esc(exportName)+'" onchange="exportName=this.value;render()" placeholder="输入昵称">')+
+ panel('<b>包含 '+sheets.length+' 张工作表</b>'+sheets.map(s=>'<div class="row" style="padding:7px 0"><span>'+esc(s.name)+'</span><span class="muted">'+(s.rows.length-1)+'条</span></div>').join('')+'<div class="muted">导出即时模拟记录，不包含付款截图或真实通讯地址。未接入的数据留空。</div>'+btn('下载 Excel（.xlsx）','downloadXlsx()','primary',true))
+}
+function xmlText(v){return String(v??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[x]))}
+const xmlHeader='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+function colLetter(i){let out='';for(i++;i;i=Math.floor((i-1)/26))out=String.fromCharCode(65+(i-1)%26)+out;return out}
+function worksheetXml(rows){
+ const width=rows[0].length;
+ let result=xmlHeader+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+Array.from({length:width},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(i===0?28:20)+'" customWidth="1"/>').join('')+'</cols><sheetData>';
+ rows.forEach((r,i)=>{result+='<row r="'+(i+1)+'">'+r.map((v,j)=>{const ref=colLetter(j)+(i+1),style=i===0?' s="1"':'';return typeof v==='number'&&Number.isFinite(v)?'<c r="'+ref+'"'+style+'><v>'+v+'</v></c>':'<c r="'+ref+'"'+style+' t="inlineStr"><is><t xml:space="preserve">'+xmlText(v)+'</t></is></c>'}).join('')+'</row>'});
+ return result+'</sheetData><autoFilter ref="A1:'+colLetter(width-1)+Math.max(rows.length,1)+'"/></worksheet>'
+}
+function crc32(data){let c=0xffffffff;for(let i=0;i<data.length;i++){c^=data[i];for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
+function zipStore(files){
+ const enc=new TextEncoder(),parts=[],central=[];let offset=0,centralSize=0;
+ const block=(n,write)=>{const a=new Uint8Array(n);write(new DataView(a.buffer));return a};
+ for(const [path,content] of Object.entries(files)){
+  const name=enc.encode(path),data=enc.encode(content),crc=crc32(data);
+  const local=block(30,d=>{d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x800,true);d.setUint16(12,0x21,true);d.setUint32(14,crc,true);d.setUint32(18,data.length,true);d.setUint32(22,data.length,true);d.setUint16(26,name.length,true)});
+  const dir=block(46,d=>{d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x800,true);d.setUint16(14,0x21,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true)});
+  parts.push(local,name,data);central.push(dir,name);offset+=local.length+name.length+data.length;centralSize+=dir.length+name.length;
+ }
+ const end=block(22,d=>{d.setUint32(0,0x06054b50,true);d.setUint16(8,Object.keys(files).length,true);d.setUint16(10,Object.keys(files).length,true);d.setUint32(12,centralSize,true);d.setUint32(16,offset,true)});
+ const result=new Uint8Array(offset+centralSize+22);let at=0;for(const p of [...parts,...central,end]){result.set(p,at);at+=p.length}return result
+}
+function makeXlsx(sheets){
+ const types='<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>';
+ const relns='http://schemas.openxmlformats.org/package/2006/relationships',rbase='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+ const files={'[Content_Types].xml':xmlHeader+types,'_rels/.rels':xmlHeader+'<Relationships xmlns="'+relns+'"><Relationship Id="rId1" Type="'+rbase+'officeDocument" Target="xl/workbook.xml"/></Relationships>','xl/workbook.xml':xmlHeader+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="'+rbase.slice(0,-1)+'"><sheets>'+sheets.map((s,i)=>'<sheet name="'+xmlText(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>','xl/_rels/workbook.xml.rels':xmlHeader+'<Relationships xmlns="'+relns+'">'+sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+rbase+'worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'<Relationship Id="rId'+(sheets.length+1)+'" Type="'+rbase+'styles" Target="styles.xml"/></Relationships>','xl/styles.xml':xmlHeader+'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF6658AA"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'};
+ sheets.forEach((s,i)=>files['xl/worksheets/sheet'+(i+1)+'.xml']=worksheetXml(s.rows));return zipStore(files)
+}
+function downloadXlsx(){
+ if(!ownerOnly())return;
+ const bytes=makeXlsx(reportSheets()),blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='CardLink_'+(exportScope==='car'?'单车次':'车主汇总')+'_'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
+function render(){ $('roleText').textContent=role==='member'?'团员端':'车主端'; $('switch').textContent=role==='member'?'切换车主端':'切换团员端';$('msgCount').textContent=news; $('nav').innerHTML=labels[role].map((v,i)=>'<button class="'+(tab===i?'active':'')+'" onclick="navTo('+i+')"><span>'+icons[role][i]+'</span>'+v+'</button>').join('');const p={detail:()=>detail(false),manage:()=>detail(true),claim,preview,success,orders,cancelOrder:cancelOrderPage,procurement:procurementPage,exportPage,profile,fulfillment,bill,shippingBill,review,ship,shipReview,create:form,createPreview,shipped:()=>panel('<div class="greenbox">已生成发货单及补邮账单，无需车主审核申请。</div>'+btn('查看补邮账单',"go('shippingBill')",'primary',true)+btn('返回仓库','navTo(2)','secondary',true)),newdetail:()=>panel('<b>已模拟发布新车次</b><div class="muted">详细排表及后续管理将在下一轮原型中设计。</div>'+btn('返回我的车次','navTo(1)','primary',true)),messages:()=>heading('消息')+panel('<b>模拟业务通知</b><div class="line"></div><div>YZY 1.0：'+setStatusSummary()+'。</div>'+btn('查看车次',role==='member'?"go('detail')":"go('manage')",'primary',true))}; $('main').innerHTML=p[page]?p[page]():role==='member'?[homeMember,bills,stock,profile][tab]():[homeOwner,cars,fulfillment,profile][tab]()}
+function toggle(){role=role==='member'?'owner':'member';tab=0;page='';render();window.scrollTo(0,0)}$('switch').onclick=toggle;$('msg').onclick=()=>{news=0;go('messages')};render();
+</script></body></html>

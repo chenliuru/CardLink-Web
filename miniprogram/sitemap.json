@@ -1,0 +1,4 @@
+{
+  "desc": "CardLink 小卡拼车助手",
+  "rules": [{ "action": "allow", "page": "*" }]
+}

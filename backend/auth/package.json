@@ -1,0 +1,1 @@
+{"name":"cardlink-auth","version":"0.1.0","private":true,"main":"index.js","engines":{"node":">=18"},"dependencies":{"@alicloud/pop-core":"^1.8.0","@cloudbase/node-sdk":"^4.2.3","jsonwebtoken":"^9.0.2"}}

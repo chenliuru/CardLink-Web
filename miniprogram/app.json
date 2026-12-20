@@ -1,0 +1,20 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/groups/index",
+    "pages/group-detail/index",
+    "pages/car-create/index",
+    "pages/bills/index",
+    "pages/payment-submit/index",
+    "pages/payment-review/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "CardLink",
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f5f5f9",
+    "backgroundTextStyle": "light"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

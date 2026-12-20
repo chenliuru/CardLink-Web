@@ -1,0 +1,8 @@
+{
+  "name": "cardlink-wechat-login",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": ">=18" },
+  "dependencies": { "@cloudbase/node-sdk": "^4.2.3" }
+}

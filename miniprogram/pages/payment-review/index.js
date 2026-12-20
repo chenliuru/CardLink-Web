@@ -1,0 +1,11 @@
+import { cardlinkApi } from '../../services/cardlink';
+const statusText={PENDING:'待核款',APPROVED:'已通过',REJECTED:'已驳回'};
+Page({
+  data:{loading:true,receipts:[]},
+  async onLoad(){const app=getApp();if(app.globalData.readyPromise)await app.globalData.readyPromise;await this.load();},
+  async onPullDownRefresh(){await this.load();wx.stopPullDownRefresh();},
+  async load(){try{const receipts=await cardlinkApi.listPayments();this.setData({loading:false,receipts:(receipts||[]).map(receipt=>{const actualAmountCents=receipt.actualAmountCents!==undefined?Number(receipt.actualAmountCents):Math.round(Number(receipt.actual||0)*100);const status=String(receipt.status||'').toUpperCase();return {...receipt,kind:String(receipt.kind||'EXTRA').toUpperCase(),status,actualAmountCents,statusText:statusText[status]||status,reasonInput:receipt.reason||'',amountYuan:(actualAmountCents/100).toFixed(2)};})});}catch(err){this.setData({loading:false});wx.showToast({title:err.message||'凭证加载失败',icon:'none'});}},
+  onReasonInput(e){const id=e.currentTarget.dataset.id;const receipts=this.data.receipts.map(receipt=>receipt.id===id?{...receipt,reasonInput:e.detail.value}:receipt);this.setData({receipts});},
+  async viewProof(e){const id=e.currentTarget.dataset.id;try{const receipt=await cardlinkApi.getPayment(id);if(/^data:image\/(png|jpeg|webp);base64,/.test(receipt?.proof||''))return wx.previewImage({urls:[receipt.proof]});const fileId=receipt?.proofFileId||receipt?.fileId;if(!fileId)return wx.showToast({title:'凭证文件不可用',icon:'none'});const resolved=await cardlinkApi.resolveFile(fileId);const url=resolved?.url||resolved?.tempUrl;if(!url)return wx.showToast({title:'凭证预览地址不可用',icon:'none'});wx.previewImage({urls:[url]});}catch(err){wx.showToast({title:err.message||'无法查看凭证',icon:'none'});}},
+  async review(e){const id=e.currentTarget.dataset.id;const approve=e.currentTarget.dataset.approve==='true';const receipt=this.data.receipts.find(item=>item.id===id);if(!approve&&!receipt.reasonInput.trim())return wx.showToast({title:'请填写驳回原因',icon:'none'});try{await cardlinkApi.reviewPayment({receiptId:id,approve,reason:receipt.reasonInput.trim()});wx.showToast({title:approve?'已通过':'已驳回',icon:'success'});await this.load();}catch(err){wx.showToast({title:err.message||'审核失败',icon:'none'});}}
+});

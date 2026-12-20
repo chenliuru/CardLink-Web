@@ -1,0 +1,22 @@
+<view class="page">
+  <view class="panel">
+    <view class="eyebrow">CardLink 小卡拼车助手</view>
+    <view class="title">从微信群进入拼车</view>
+    <view class="muted">微信登录后，可以查看你参与的车次并认领成员位。</view>
+  </view>
+  <view wx:if="{{loading}}" class="panel muted">正在连接云端…</view>
+  <view wx:elif="{{setupRequired}}" class="panel notice">小程序登录配置尚未完成。请先在项目配置中填写 AppID，并部署微信登录云函数。</view>
+  <view wx:elif="{{admissionPending}}" class="panel notice">账号已登录，但尚未获得内测资格。请把页面显示的账号编号发给项目管理员。</view>
+  <view wx:elif="{{needNickname}}" class="panel">
+    <view class="tile-title">设置拼车昵称</view>
+    <input class="input" value="{{nickname}}" maxlength="32" placeholder="输入你在拼车群的昵称" bindinput="onNicknameInput" />
+    <button class="button button-primary" bindtap="saveNickname">保存并进入</button>
+  </view>
+  <view wx:else class="panel">
+    <view class="row">
+      <button class="button button-primary" bindtap="openGroups">进入我的车次</button>
+      <button class="button" bindtap="openBills">阶段 C 账单验收</button>
+      <button class="button" bindtap="reload">刷新</button>
+    </view>
+  </view>
+</view>

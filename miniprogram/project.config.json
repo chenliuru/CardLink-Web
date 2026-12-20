@@ -1,0 +1,17 @@
+{
+  "description": "CardLink 微信小程序",
+  "packOptions": { "ignore": [] },
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": false,
+    "urlCheck": true,
+    "compileHotReLoad": true
+  },
+  "compileType": "miniprogram",
+  "libVersion": "3.8.9",
+  "appid": "wx17232eb515b3eb4b",
+  "projectname": "cardlink-miniprogram",
+  "condition": {}
+}

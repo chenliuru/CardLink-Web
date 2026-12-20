@@ -1,0 +1,8 @@
+<view class="page">
+  <view class="panel"><view class="title">付款审核</view><view class="muted">只有对应车主可以查看凭证文件和改变审核状态。审核通过代表车主确认收款，不代表支付机构回调。</view></view>
+  <view wx:if="{{loading}}" class="panel muted">正在加载付款凭证…</view>
+  <view wx:elif="{{receipts.length===0}}" class="panel empty">暂无付款凭证</view>
+  <view wx:else>
+    <view wx:for="{{receipts}}" wx:key="id" class="tile"><view class="row"><text class="tag">{{item.kind==='CARD'?'卡款':'补款'}}</text><text class="tag">{{item.statusText}}</text></view><view class="tile-title">{{item.memberName||item.userName||'团员'}} · ¥{{item.amountYuan}}</view><view class="muted">提交时间：{{item.createdAt}}</view><button class="button" bindtap="viewProof" data-id="{{item.id}}">查看凭证</button><view wx:if="{{item.status==='PENDING'}}" class="review-box"><input class="input" value="{{item.reasonInput}}" data-id="{{item.id}}" placeholder="驳回时填写原因" bindinput="onReasonInput" /><view class="row"><button class="button button-primary" data-id="{{item.id}}" data-approve="true" bindtap="review">通过</button><button class="button button-danger" data-id="{{item.id}}" data-approve="false" bindtap="review">驳回</button></view></view><view wx:if="{{item.reason}}" class="notice">{{item.reason}}</view></view>
+  </view>
+</view>

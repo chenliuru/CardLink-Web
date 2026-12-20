@@ -1,0 +1,17 @@
+<view class="page">
+  <view class="panel"><view class="title">创建车次</view><view class="muted">创建后由服务端计算分摊价格，所有金额使用整数分保存。</view></view>
+  <view class="panel">
+    <view class="form-label">车次名称</view><input class="input" data-field="title" value="{{title}}" placeholder="例如：IVE 迷你四辑小卡" bindinput="onFieldInput" />
+    <view class="form-label">艺人或系列</view><input class="input" data-field="artist" value="{{artist}}" placeholder="选填" bindinput="onFieldInput" />
+    <view class="form-label">整套总价（元）</view><input class="input" type="digit" data-field="totalPrice" value="{{totalPrice}}" placeholder="例如：180" bindinput="onFieldInput" />
+    <view class="form-label">套数</view><input class="input" type="number" data-field="setCount" value="{{setCount}}" bindinput="onFieldInput" />
+    <view class="form-label">认领截止日期</view><picker mode="date" value="{{closeDate}}" start="2026-01-01" bindchange="onCloseDateChange"><view class="picker-value">{{closeDate}}</view></picker>
+  </view>
+  <view class="panel">
+    <view class="row form-heading"><view class="tile-title">成员位与倍率</view><button class="small-button" bindtap="addMember">添加</button></view>
+    <view wx:for="{{members}}" wx:key="id" class="member-editor"><input class="member-name" data-index="{{index}}" data-field="name" value="{{item.name}}" bindinput="onMemberInput" /><input class="member-rate" type="digit" data-index="{{index}}" data-field="rate" value="{{item.rate}}" bindinput="onMemberInput" /><button class="remove-button" data-index="{{index}}" bindtap="removeMember">删除</button></view>
+    <view class="muted">倍率总和必须等于成员位数量，例如 6 个成员位的倍率总和为 6。</view>
+  </view>
+  <view class="panel"><view class="setting-row"><text>允许整组挤位</text><switch checked="{{squeeze}}" bindchange="toggleSqueeze" /></view><view class="setting-row"><text>允许成团前撤回</text><switch checked="{{retreat==='BEFORE_FORMED'}}" bindchange="toggleRetreat" /></view></view>
+  <button class="button button-primary" loading="{{saving}}" bindtap="submit">创建车次</button>
+</view>

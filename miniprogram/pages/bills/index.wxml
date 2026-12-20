@@ -1,0 +1,15 @@
+<view class="page">
+  <view class="panel"><view class="title">账单</view><view class="muted">卡款和补款分别保存，合并付款只关联原账单，不改变订单记录。</view></view>
+  <view wx:if="{{loading}}" class="panel muted">正在加载账单…</view>
+  <view wx:elif="{{bills.length===0}}" class="panel empty">暂无账单</view>
+  <block wx:else>
+    <view wx:for="{{bills}}" wx:key="id" class="tile">
+      <view class="row"><text class="tag">{{item.kind==='CARD'?'卡款':'补款'}}</text><text class="tag">{{item.statusText}}</text><text wx:if="{{item.overdue}}" class="tag overdue">已逾期</text></view>
+      <view class="tile-title">{{item.title||('第 '+(item.setId||'')+' 套账单')}}</view>
+      <view class="muted">应付 ¥{{item.amountYuan}} · {{item.userName||item.memberName||''}}</view>
+      <view wx:if="{{item.canPay && (item.status==='UNPAID'||item.status==='REJECTED')}}" class="bill-select"><checkbox checked="{{item.selected}}" data-id="{{item.id}}" bindtap="toggleBill" /> 选择合并付款</view>
+      <view wx:if="{{item.status==='REJECTED'}}" class="notice">{{item.reason||'凭证未通过，请重新提交。'}}</view>
+    </view>
+    <view class="panel bill-actions"><view class="muted">已选择 {{selectedIds.length}} 笔 · ¥{{selectedAmountYuan}}</view><button class="button button-primary" bindtap="submitSelected">提交付款凭证</button><button class="button" bindtap="openReview">付款审核</button></view>
+  </block>
+</view>

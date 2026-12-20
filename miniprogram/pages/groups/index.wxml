@@ -1,0 +1,13 @@
+<view class="page">
+  <view class="panel"><view class="title">我的车次</view><view class="muted">同一微信账号可以参与多个车主的车次。</view><view class="row quick-links"><button class="button button-primary" bindtap="createCar">创建车次</button><button class="button" bindtap="openBills">账单</button><button class="button" bindtap="openReview">付款审核</button></view></view>
+  <view wx:if="{{loading}}" class="panel muted">正在加载…</view>
+  <view wx:elif="{{groups.length===0}}" class="panel empty">暂无车次。请从微信群分享的邀请卡片进入。</view>
+  <view wx:else>
+    <view wx:for="{{groups}}" wx:key="id" class="tile" bindtap="openGroup" data-id="{{item.id}}">
+      <view class="row"><text class="tag">{{item.is_owner?'我开的车':'车员'}}</text><text class="tag">{{item.stage}}</text></view>
+      <view class="tile-title">{{item.title}}</view>
+      <view class="muted">{{item.artist}} · {{item.owner_name}}</view>
+      <view class="muted">{{item.claimed}} / {{item.sets * item.members}} 张已认领</view>
+    </view>
+  </view>
+</view>
