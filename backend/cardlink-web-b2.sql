@@ -1,3 +1,4 @@
+28234 backend/cardlink-web-b2.sql
 -- B2 additive migration for real claiming, automatic placement, squeeze, formation and locking.
 -- This migration keeps cl_web_b1 and all B1 data intact.
 begin;
@@ -165,8 +166,8 @@ begin
       'invite',case when car.owner_uid=actor then car.invite else null end,
       'is_owner',car.owner_uid=actor,
       'owner_name',(select nickname from public.cl_profiles where uid=car.owner_uid),
-      'face_id',(select id from public.cl_web_faces where car_id=car.id),
-      'face',(select content from public.cl_web_faces where car_id=car.id),
+      'face_id',(select f.id from public.cl_web_faces f where f.car_id=car.id),
+      'face',(select f.content from public.cl_web_faces f where f.car_id=car.id),
       'sets',coalesce((select jsonb_agg(jsonb_build_object('no',s.set_no,'state',s.state,'formed_at',s.formed_at,'locked_at',s.locked_at) order by s.set_no) from public.cl_web_sets s where s.car_id=car.id),'[]'::jsonb),
       'claims',coalesce((select jsonb_agg(jsonb_build_object('id',cl.id,'set_no',cl.set_no,'user_name',pr.nickname,'member_ids',cl.member_ids,'status',cl.status,'created_at',cl.created_at) order by cl.set_no,cl.created_at)
         from public.cl_web_claims cl join public.cl_profiles pr on pr.uid=cl.user_uid where cl.car_id=car.id),'[]'::jsonb)
@@ -295,7 +296,7 @@ begin
         end if;
       end if;
       own_id:=null; own_members:=null;
-      select id,member_ids into own_id,own_members from public.cl_web_claims where car_id=car.id and set_no=target_set and user_uid=actor and status='ACTIVE' for update;
+      select cl0.id,cl0.member_ids into own_id,own_members from public.cl_web_claims cl0 where cl0.car_id=car.id and cl0.set_no=target_set and cl0.user_uid=actor and cl0.status='ACTIVE' for update;
       merged_members:=case when own_id is null then group_ids else public.cl_web_b2_union_members(car.members,own_members,group_ids) end;
       if own_id is null then insert into public.cl_web_claims(car_id,set_no,user_uid,member_ids,request_id) values(car.id,target_set,actor,merged_members,request_id) returning id into own_id;
       else update public.cl_web_claims set member_ids=merged_members where id=own_id; end if;
@@ -334,14 +335,14 @@ begin
     end if;
     if jsonb_array_length(reduce_ids)<>reduce_count then raise exception 'REDUCE_NOT_ENOUGH_ACTIVE_SETS'; end if;
     for chosen_set in select (value)::int from jsonb_array_elements_text(reduce_ids) loop
-      select state into chosen_state from public.cl_web_sets where car_id=car.id and set_no=chosen_set for update;
+      select state into chosen_state from public.cl_web_sets s0 where s0.car_id=car.id and s0.set_no=chosen_set for update;
       if chosen_state is null or chosen_state not in ('open','formed','locked') then raise exception 'INVALID_REDUCE_SET'; end if;
       insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload)
         select car.id,cl.id,'SET_REDUCED',actor,jsonb_build_object('set_no',chosen_set,'reason',reason)
         from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=chosen_set and cl.status='ACTIVE';
-      update public.cl_web_claims set status='CANCELLED',cancelled_at=now(),cancel_reason=reason
-        where car_id=car.id and set_no=chosen_set and status='ACTIVE';
-      update public.cl_web_sets set state=case when chosen_state='open' then 'cancelled' else 'partial_cancelled' end where car_id=car.id and set_no=chosen_set;
+      update public.cl_web_claims cl0 set status='CANCELLED',cancelled_at=now(),cancel_reason=reason
+        where cl0.car_id=car.id and cl0.set_no=chosen_set and cl0.status='ACTIVE';
+      update public.cl_web_sets s0 set state=case when chosen_state='open' then 'cancelled' else 'partial_cancelled' end where s0.car_id=car.id and s0.set_no=chosen_set;
     end loop;
     reduce_target:=car.set_count-reduce_count;
     update public.cl_web_cars set set_count=reduce_target,revision=revision+1 where id=car.id;
@@ -356,9 +357,9 @@ begin
     cmd_id:=(p->>'commandId')::uuid; if cmd_id is null then raise exception 'INVALID_REQUEST'; end if;
     select b.response into cached from public.cl_web_b2_commands b where b.command_id=cmd_id and b.actor_uid=actor; if cached is not null then return cached; end if;
     for chosen_set in select (value)::int from jsonb_array_elements_text(set_ids) loop
-      select state into chosen_state from public.cl_web_sets where car_id=car.id and set_no=chosen_set for update;
+      select state into chosen_state from public.cl_web_sets s0 where s0.car_id=car.id and s0.set_no=chosen_set for update;
       if chosen_state is distinct from 'formed' then raise exception 'NOT_FORMED'; end if;
-      update public.cl_web_sets set state='locked',locked_at=now() where car_id=car.id and set_no=chosen_set;
+      update public.cl_web_sets s0 set state='locked',locked_at=now() where s0.car_id=car.id and s0.set_no=chosen_set;
     end loop;
     update public.cl_web_cars set revision=revision+1 where id=car.id;
     group_result:=jsonb_build_object('ok',true,'revision',revision_now+1,'set_ids',set_ids);
@@ -381,9 +382,9 @@ begin
 
   if p_action='sets.cutoff' then
     if car.owner_uid<>actor then raise exception 'FORBIDDEN'; end if;
-    for chosen_set in select set_no from public.cl_web_sets where car_id=car.id and state='open' and car.cutoff<=now() for update loop
-      update public.cl_web_claims set status='CANCELLED',cancelled_at=now(),cancel_reason='CUTOFF' where car_id=car.id and set_no=chosen_set and status='ACTIVE';
-      update public.cl_web_sets set state='cancelled' where car_id=car.id and set_no=chosen_set;
+    for chosen_set in select s0.set_no from public.cl_web_sets s0 where s0.car_id=car.id and s0.state='open' and car.cutoff<=now() for update loop
+      update public.cl_web_claims cl0 set status='CANCELLED',cancelled_at=now(),cancel_reason='CUTOFF' where cl0.car_id=car.id and cl0.set_no=chosen_set and cl0.status='ACTIVE';
+      update public.cl_web_sets s0 set state='cancelled' where s0.car_id=car.id and s0.set_no=chosen_set;
       insert into public.cl_web_claim_events(car_id,event_type,actor_uid,payload) values(car.id,'CUTOFF_CANCELLED',actor,jsonb_build_object('set_no',chosen_set));
     end loop;
     update public.cl_web_cars set revision=revision+1 where id=car.id;
