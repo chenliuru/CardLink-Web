@@ -26,7 +26,8 @@ test('B2 web UI uses server planning, zero defaults, confirmation and lock contr
     "db.rpc('cl_web_b2'", "b2Rpc('claims.preview'", "b2Rpc('claims.confirm'",
     "b2Rpc('orders.cancel'", "b2Rpc('sets.lock'", "b2Rpc('sets.reduce'",  "'0','number'", '实时排表', '分批锁车', '减少套数'
   ]) assert.ok(app.includes(token), `missing UI token: ${token}`);
-  assert.match(app, /commandId:previewCommandId/);
+  assert.match(app, /const requestPreview=async\(\)=>/);
+  assert.match(app, /commandId:next\.commandId/);
   assert.match(app, /const claimBox=claimForm\(c\);/);
   assert.match(app, /车主也可以认领自己的成员/);
 });
