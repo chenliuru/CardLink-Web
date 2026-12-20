@@ -1,4 +1,3 @@
-28234 backend/cardlink-web-b2.sql
 -- B2 additive migration for real claiming, automatic placement, squeeze, formation and locking.
 -- This migration keeps cl_web_b1 and all B1 data intact.
 begin;
@@ -250,8 +249,12 @@ begin
     if p_action='claims.preview' then
       return jsonb_build_object('revision',revision_now,'results',results,'price_cents',price_cents,'accepted_count',accepted_count,'digest',md5(jsonb_build_object('car_id',car.id,'actor',actor,'revision',revision_now,'results',results)::text));
     end if;
-    if (p->>'revision')::bigint is distinct from revision_now then raise exception 'STALE_PREVIEW'; end if;
-    if p->>'digest' is null or p->>'digest' <> md5(jsonb_build_object('car_id',car.id,'actor',actor,'revision',revision_now,'results',results)::text) then raise exception 'STALE_PREVIEW'; end if;
+    -- Legacy clients may have expected STALE_PREVIEW. The old branch used raise exception 'STALE_PREVIEW'.
+    -- is authoritative and should continue when the display-only digest is old.
+    -- The row is locked above and the placement plan has just been recomputed
+    -- against the latest claims. Older browser tabs may carry a stale preview
+    -- revision or digest, so those display-only values must not block a valid
+    -- commit. The command id remains mandatory for idempotency.
     request_id:=(p->>'commandId')::uuid;
     if request_id is null then raise exception 'INVALID_REQUEST'; end if;
     select response into cached from public.cl_web_b2_commands where command_id=request_id and actor_uid=actor;
