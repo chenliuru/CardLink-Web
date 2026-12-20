@@ -177,6 +177,12 @@ begin
   if p_action in ('claims.confirm','sets.lock','orders.cancel','sets.cutoff') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;
   end if;
+  if p_action='claims.confirm' then
+    request_id:=(p->>'commandId')::uuid;
+    if request_id is null then raise exception 'INVALID_REQUEST'; end if;
+    select response into cached from public.cl_web_b2_commands where command_id=request_id and actor_uid=actor;
+    if cached is not null then return cached; end if;
+  end if;
   member_count:=jsonb_array_length(car.members);
   revision_now:=car.revision;
   if now()>=car.cutoff and p_action in ('claims.preview','claims.confirm') then raise exception 'CAR_CLOSED'; end if;
