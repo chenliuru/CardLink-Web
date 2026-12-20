@@ -183,7 +183,7 @@ begin
   if p_action='claims.confirm' then
     request_id:=(p->>'commandId')::uuid;
     if request_id is null then raise exception 'INVALID_REQUEST'; end if;
-    select response into cached from public.cl_web_b2_commands where command_id=request_id and actor_uid=actor;
+    select response into cached from public.cl_web_b2_commands where cl_web_b2_commands.command_id=request_id and cl_web_b2_commands.actor_uid=actor;
     if cached is not null then return cached; end if;
   end if;
   member_count:=jsonb_array_length(car.members);
@@ -208,7 +208,7 @@ begin
       select s.set_no into target_set from public.cl_web_sets s
       where s.car_id=car.id and s.state='open'
         and exists(select 1 from public.cl_web_claims own where own.car_id=car.id and own.set_no=s.set_no and own.user_uid=actor and own.status='ACTIVE')
-        and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,actor)
+        and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr
                        where (vr->>'set_no')::int=s.set_no
                          and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name)
@@ -227,9 +227,9 @@ begin
         select s.set_no,cl.id,cl.user_uid,cl.member_ids into target_set,victim_id,victim_user,victim_members
         from public.cl_web_sets s join public.cl_web_claims cl on cl.car_id=s.car_id and cl.set_no=s.set_no and cl.status='ACTIVE'
         where s.car_id=car.id and s.state='open'
-          and (select count(*) from public.cl_web_claims x cross join lateral jsonb_array_elements_text(x.member_ids) z(name)
+          and (select count(distinct x.id) from public.cl_web_claims x cross join lateral jsonb_array_elements_text(x.member_ids) z(name)
                where x.car_id=car.id and x.set_no=s.set_no and x.status='ACTIVE' and group_ids ? z.name)=1
-          and not exists(select 1 from jsonb_array_elements_text(cl.member_ids) z(name) where not group_ids ? z.name)
+          and cl.user_uid<>actor and not exists(select 1 from jsonb_array_elements_text(cl.member_ids) z(name) where not group_ids ? z.name)
           and not exists(select 1 from jsonb_array_elements(results) vr
                          where (vr->>'set_no')::int=s.set_no
                            and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name)
@@ -249,15 +249,12 @@ begin
     if p_action='claims.preview' then
       return jsonb_build_object('revision',revision_now,'results',results,'price_cents',price_cents,'accepted_count',accepted_count,'digest',md5(jsonb_build_object('car_id',car.id,'actor',actor,'revision',revision_now,'results',results)::text));
     end if;
-    -- Legacy clients may have expected STALE_PREVIEW. The old branch used raise exception 'STALE_PREVIEW'.
-    -- is authoritative and should continue when the display-only digest is old.
-    -- The row is locked above and the placement plan has just been recomputed
-    -- against the latest claims. Older browser tabs may carry a stale preview
-    -- revision or digest, so those display-only values must not block a valid
-    -- commit. The command id remains mandatory for idempotency.
+    -- A preview is a user-confirmed placement, not merely a display hint.
+    if (p->>'revision')::bigint is distinct from revision_now then raise exception 'STALE_PREVIEW'; end if;
+    if p->>'digest' is distinct from md5(jsonb_build_object('car_id',car.id,'actor',actor,'revision',revision_now,'results',results)::text) then raise exception 'STALE_PREVIEW'; end if;
     request_id:=(p->>'commandId')::uuid;
     if request_id is null then raise exception 'INVALID_REQUEST'; end if;
-    select response into cached from public.cl_web_b2_commands where command_id=request_id and actor_uid=actor;
+    select response into cached from public.cl_web_b2_commands where cl_web_b2_commands.command_id=request_id and cl_web_b2_commands.actor_uid=actor;
     if cached is not null then return cached; end if;
     if accepted_count=0 then raise exception 'NO_VALID_GROUP'; end if;
 
@@ -273,15 +270,15 @@ begin
       target_set:=null; victim_id:=null; victim_user:=null; victim_members:=null;
       select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and s.state='open'
         and exists(select 1 from public.cl_web_claims own where own.car_id=car.id and own.set_no=s.set_no and own.user_uid=actor and own.status='ACTIVE')
-        and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,actor)
+        and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr where (vr->>'set_no')::int=s.set_no and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name) where group_ids ? vm.name)) order by s.set_no limit 1;
       if target_set is null then select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and s.state='open' and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr where (vr->>'set_no')::int=s.set_no and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name) where group_ids ? vm.name)) order by s.set_no limit 1; end if;
       if target_set is null and car.seat_rule='squeeze' then
         select s.set_no,cl.id,cl.user_uid,cl.member_ids into target_set,victim_id,victim_user,victim_members from public.cl_web_sets s join public.cl_web_claims cl on cl.car_id=s.car_id and cl.set_no=s.set_no and cl.status='ACTIVE'
         where s.car_id=car.id and s.state='open'
-          and (select count(*) from public.cl_web_claims x cross join lateral jsonb_array_elements_text(x.member_ids) z(name) where x.car_id=car.id and x.set_no=s.set_no and x.status='ACTIVE' and group_ids ? z.name)=1
-          and not exists(select 1 from jsonb_array_elements_text(cl.member_ids) z(name) where not group_ids ? z.name)
+          and (select count(distinct x.id) from public.cl_web_claims x cross join lateral jsonb_array_elements_text(x.member_ids) z(name) where x.car_id=car.id and x.set_no=s.set_no and x.status='ACTIVE' and group_ids ? z.name)=1
+          and cl.user_uid<>actor and not exists(select 1 from jsonb_array_elements_text(cl.member_ids) z(name) where not group_ids ? z.name)
           and not exists(select 1 from jsonb_array_elements(results) vr where (vr->>'set_no')::int=s.set_no and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name) where group_ids ? vm.name))
           and exists(select 1 from jsonb_array_elements_text(group_ids) z(name) where not exists(select 1 from public.cl_web_claims x where x.car_id=car.id and x.set_no=s.set_no and x.status='ACTIVE' and x.member_ids ? z.name)) order by s.set_no limit 1;
       end if;
@@ -292,7 +289,10 @@ begin
         destination_set:=null;
         select s.set_no into destination_set from public.cl_web_sets s where s.car_id=car.id and s.state='open' and s.set_no<>target_set and public.cl_web_b2_group_fits(car.id,s.set_no,victim_members,null) order by s.set_no limit 1;
         if destination_set is not null then
-          insert into public.cl_web_claims(car_id,set_no,user_uid,member_ids,request_id) values(car.id,destination_set,victim_user,victim_members,request_id);
+          update public.cl_web_claims d set member_ids=public.cl_web_b2_union_members(car.members,d.member_ids,victim_members)
+          where d.car_id=car.id and d.set_no=destination_set and d.user_uid=victim_user and d.status='ACTIVE';
+          if not found then insert into public.cl_web_claims(car_id,set_no,user_uid,member_ids,request_id) values(car.id,destination_set,victim_user,victim_members,request_id); end if;
+          perform public.cl_web_b2_set_formed(car.id,destination_set,member_count);
           insert into public.cl_web_claim_events(car_id,event_type,actor_uid,payload) values(car.id,'SQUEEZED_MOVED',actor,jsonb_build_object('from_set',target_set,'to_set',destination_set,'user_uid',victim_user,'member_ids',victim_members));
         else
           insert into public.cl_web_claim_events(car_id,event_type,actor_uid,payload) values(car.id,'SQUEEZED_CANCELLED',actor,jsonb_build_object('set_no',target_set,'user_uid',victim_user,'member_ids',victim_members));
