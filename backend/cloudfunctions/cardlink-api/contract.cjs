@@ -14,7 +14,7 @@ const REQUIRED={
   'cars.get':['carId'],'claims.preview':['carId','quantities','commandId'],
   'claims.confirm':['carId','quantities','commandId','revision','digest'],
   'orders.cancel':['carId','setId','groupId','reason','commandId'],
-  'sets.lock':['carId','setIds','commandId'],'sets.cutoff':['carId','commandId'],
+  'sets.lock':['carId','setIds','commandId'],'sets.reduce':['carId','reason','commandId'],'sets.cutoff':['carId','commandId'],
   'bills.createExtra':['carId','title','amountCents','commandId'],
   'payments.get':['receiptId'],'payments.submit':['billIds','method','actualAmountCents','proofFileId','commandId'],
   'payments.review':['receiptId','approve','commandId'],
@@ -30,6 +30,7 @@ function validateRequest(event){
     if(Array.isArray(p.quantities)||typeof p.quantities!=='object') return {ok:false,code:'INVALID_QUANTITY',message:'quantities 必须是成员位数量对象'};
     if(action==='claims.confirm'&&(!Number.isSafeInteger(p.revision)||typeof p.digest!=='string'||!p.digest)) return {ok:false,code:'STALE_PREVIEW',message:'预览凭证无效'};
   }
+  if(action==='sets.reduce'&&(!((Number.isSafeInteger(p.targetCount)&&p.targetCount>=1)|| (Array.isArray(p.setIds)&&p.setIds.length)))) return {ok:false,code:'INVALID_REDUCE',message:'必须提供目标套数或套位列表'};
   if(action==='payments.submit'&&(!Array.isArray(p.billIds)||!p.billIds.length||!Number.isSafeInteger(p.actualAmountCents))) return {ok:false,code:'INVALID_PAYMENT',message:'账单和付款金额无效'};
   if(action==='payments.review'&&typeof p.approve!=='boolean') return {ok:false,code:'INVALID_REVIEW',message:'审核结果无效'};
   if(action==='files.begin'&&(!Number.isSafeInteger(p.sizeBytes)||p.sizeBytes<=0)) return {ok:false,code:'INVALID_FILE',message:'文件大小无效'};

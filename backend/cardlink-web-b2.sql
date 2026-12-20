@@ -125,6 +125,9 @@ declare
   chosen_set int;
   chosen_state text;
   reason text;
+  reduce_target int;
+  reduce_count int;
+  reduce_ids jsonb;
 begin
   if actor is null or actor='' or auth.role() is distinct from 'authenticated' or coalesce(auth.jwt()->>'is_anonymous','false')='true' then
     raise exception '请先登录';
@@ -174,7 +177,7 @@ begin
   select c.* into car from public.cl_web_cars c where c.id=car_id and
     (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor));
   if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
-  if p_action in ('claims.confirm','sets.lock','orders.cancel','sets.cutoff') then
+  if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;
   end if;
   if p_action='claims.confirm' then
@@ -305,6 +308,48 @@ begin
     return group_result;
   end if;
 
+  if p_action='sets.reduce' then
+    if car.owner_uid<>actor then raise exception 'FORBIDDEN'; end if;
+    cmd_id:=(p->>'commandId')::uuid; if cmd_id is null then raise exception 'INVALID_REQUEST'; end if;
+    select b.response into cached from public.cl_web_b2_commands b where b.command_id=cmd_id and b.actor_uid=actor;
+    if cached is not null then return cached; end if;
+    reason:=btrim(coalesce(p->>'reason',''));
+    if reason='' then raise exception 'REDUCE_REASON_REQUIRED'; end if;
+    if p ? 'setIds' then
+      reduce_ids:=p->'setIds';
+      if jsonb_typeof(reduce_ids) is distinct from 'array' or jsonb_array_length(reduce_ids)=0 then raise exception 'INVALID_REDUCE'; end if;
+      reduce_count:=jsonb_array_length(reduce_ids);
+      if reduce_count>=car.set_count then raise exception 'REDUCE_TOO_MANY'; end if;
+    else
+      reduce_target:=(p->>'targetCount')::int;
+      if reduce_target is null or reduce_target<1 or reduce_target>=car.set_count then raise exception 'INVALID_TARGET_COUNT'; end if;
+      reduce_count:=car.set_count-reduce_target;
+      select coalesce(jsonb_agg(x.set_no order by x.priority,x.formed_at desc nulls last,x.set_no desc),'[]'::jsonb) into reduce_ids
+      from (select s.set_no,case when s.state='open' then 0 else 1 end as priority,s.formed_at
+            from public.cl_web_sets s where s.car_id=car.id and s.state in ('open','formed','locked')) x
+      where true;
+      if jsonb_array_length(reduce_ids)>reduce_count then
+        reduce_ids:=(select jsonb_agg(value) from jsonb_array_elements(reduce_ids) with ordinality q(value,ord) where ord<=reduce_count);
+      end if;
+    end if;
+    if jsonb_array_length(reduce_ids)<>reduce_count then raise exception 'REDUCE_NOT_ENOUGH_ACTIVE_SETS'; end if;
+    for chosen_set in select (value)::int from jsonb_array_elements_text(reduce_ids) loop
+      select state into chosen_state from public.cl_web_sets where car_id=car.id and set_no=chosen_set for update;
+      if chosen_state is null or chosen_state not in ('open','formed','locked') then raise exception 'INVALID_REDUCE_SET'; end if;
+      insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload)
+        select car.id,cl.id,'SET_REDUCED',actor,jsonb_build_object('set_no',chosen_set,'reason',reason)
+        from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=chosen_set and cl.status='ACTIVE';
+      update public.cl_web_claims set status='CANCELLED',cancelled_at=now(),cancel_reason=reason
+        where car_id=car.id and set_no=chosen_set and status='ACTIVE';
+      update public.cl_web_sets set state=case when chosen_state='open' then 'cancelled' else 'partial_cancelled' end where car_id=car.id and set_no=chosen_set;
+    end loop;
+    reduce_target:=car.set_count-reduce_count;
+    update public.cl_web_cars set set_count=reduce_target,revision=revision+1 where id=car.id;
+    group_result:=jsonb_build_object('ok',true,'revision',revision_now+1,'set_ids',reduce_ids,'target_count',reduce_target);
+    insert into public.cl_web_b2_commands(command_id,actor_uid,action,response) values(cmd_id,actor,p_action,group_result);
+    return group_result;
+  end if;
+
   if p_action='sets.lock' then
     if car.owner_uid<>actor then raise exception 'FORBIDDEN'; end if;
     set_ids:=p->'setIds'; if jsonb_typeof(set_ids) is distinct from 'array' or jsonb_array_length(set_ids)=0 then raise exception 'INVALID_LOCK'; end if;
@@ -347,6 +392,34 @@ begin
   raise exception '此阶段未开放该操作';
 end $$;
 
+create or replace function public.cl_web_b2_cutoff_job()
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare
+  c public.cl_web_cars%rowtype;
+  chosen_set int;
+  affected_cars int:=0;
+  affected_sets int:=0;
+begin
+  for c in select * from public.cl_web_cars where cutoff<=now() order by cutoff for update loop
+    for chosen_set in select set_no from public.cl_web_sets where car_id=c.id and state='open' for update loop
+      insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload)
+        select c.id,cl.id,'CUTOFF_CANCELLED',c.owner_uid,jsonb_build_object('set_no',chosen_set)
+        from public.cl_web_claims cl where cl.car_id=c.id and cl.set_no=chosen_set and cl.status='ACTIVE';
+      update public.cl_web_claims set status='CANCELLED',cancelled_at=now(),cancel_reason='CUTOFF'
+        where car_id=c.id and set_no=chosen_set and status='ACTIVE';
+      update public.cl_web_sets set state='cancelled' where car_id=c.id and set_no=chosen_set;
+      affected_sets:=affected_sets+1;
+    end loop;
+    if found then
+      update public.cl_web_cars set revision=revision+1 where id=c.id;
+      affected_cars:=affected_cars+1;
+    end if;
+  end loop;
+  return jsonb_build_object('ok',true,'cars',affected_cars,'sets',affected_sets);
+end $$;
+
 revoke all on function public.cl_web_b2(text,jsonb) from public,anon,authenticated;
 grant execute on function public.cl_web_b2(text,jsonb) to authenticated;
+revoke all on function public.cl_web_b2_cutoff_job() from public,anon,authenticated;
+grant execute on function public.cl_web_b2_cutoff_job() to authenticated;
 commit;

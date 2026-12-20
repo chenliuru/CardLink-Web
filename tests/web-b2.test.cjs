@@ -15,16 +15,16 @@ test('B2 migration keeps B1 additive and exposes the required RPC actions', () =
     'create table if not exists public.cl_web_b2_commands',
     'create or replace function public.cl_web_b2(',
     "claims.confirm",
-    "p_action='sets.lock'", "p_action='orders.cancel'", "p_action='sets.cutoff'",
+    "p_action='sets.lock'", "p_action='sets.reduce'", "p_action='orders.cancel'", "p_action='sets.cutoff'",
     "raise exception 'STALE_PREVIEW'", "'SQUEEZED_MOVED'", "'SQUEEZED_CANCELLED'",
-    "'partial_cancelled'", 'for update'
+    "'partial_cancelled'", "'SET_REDUCED'", 'for update', 'cl_web_b2_cutoff_job()', 'CUTOFF_CANCELLED'
   ]) assert.ok(sql.includes(token), `missing SQL token: ${token}`);
 });
 
 test('B2 web UI uses server planning, zero defaults, confirmation and lock controls', () => {
   for (const token of [
     "db.rpc('cl_web_b2'", "b2Rpc('claims.preview'", "b2Rpc('claims.confirm'",
-    "b2Rpc('orders.cancel'", "b2Rpc('sets.lock'", "'0','number'", '实时排表', '分批锁车'
+    "b2Rpc('orders.cancel'", "b2Rpc('sets.lock'", "b2Rpc('sets.reduce'",  "'0','number'", '实时排表', '分批锁车', '减少套数'
   ]) assert.ok(app.includes(token), `missing UI token: ${token}`);
   assert.match(app, /commandId:previewCommandId/);
 });

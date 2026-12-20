@@ -14,6 +14,8 @@ test('unknown actions and missing fields fail closed',()=>{
 });
 test('billing and proof actions keep stable payload names',()=>{
   assert.equal(validateRequest({action:'payments.submit',p:{billIds:['b1'],method:'WECHAT',actualAmountCents:100,proofFileId:'cloud://p',commandId:'c1'}}).ok,true);
+  assert.equal(validateRequest({action:'sets.reduce',p:{carId:'c1',targetCount:3,reason:'缩减',commandId:'c4'}}).ok,true);
+  assert.equal(validateRequest({action:'sets.reduce',p:{carId:'c1',reason:'缩减',commandId:'c4'}}).code,'INVALID_REDUCE');
   assert.equal(validateRequest({action:'payments.review',p:{receiptId:'r1',approve:false,commandId:'c2'}}).ok,true);
   assert.equal(validateRequest({action:'files.begin',p:{purpose:'PAYMENT_PROOF',mimeType:'image/png',sizeBytes:20,commandId:'c3'}}).ok,true);
   assert.equal(validateRequest({action:'payments.submit',p:{billIds:[],method:'WECHAT',actualAmountCents:100,proofFileId:'cloud://p',commandId:'c1'}}).code,'INVALID_PAYMENT');
