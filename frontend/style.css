@@ -64,3 +64,12 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .action-error:empty{display:none}
 .action-dialog .action-danger{background:#a34248;color:white}
 .claim-limit{margin:0 0 4px;font-size:13px}
+
+.follow-owner{margin:12px 0 18px;padding:12px;border:1px solid #e5e2ed;border-radius:12px;background:#fff}
+.follow-owner>.car-line{margin-bottom:8px}
+.follow-owner .empty{margin:6px 0}
+.follow-owner .car-card{margin:6px 0}
+.share-box .row{gap:8px;margin-top:8px}
+.share-box .row .primary{width:auto;flex:1;margin:0}
+.share-box .row .quiet{margin:0}
+.detail-share{padding:8px 12px;min-height:36px;background:#f0edf8;margin-bottom:8px}

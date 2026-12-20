@@ -128,8 +128,10 @@ test('list renders picture placeholder and loads permission-checked detail for b
   assert.ok(app.includes("class:'car-thumb','data-car-id':c.id"));
   assert.ok(app.includes("b2Rpc('detail',{id:holder.dataset.carId})"));
   assert.ok(app.includes("holder.replaceChildren(img)"));
-  assert.ok(app.includes("cars.filter(c=>c.is_owner).map(groupCard)"));
-  assert.ok(app.includes("cars.filter(c=>!c.is_owner).map(groupCard)"));
+  assert.ok(app.includes("groups.mine.map(groupCard)"));
+  assert.ok(app.includes("groups.participated.map(groupCard)"));
+  assert.ok(app.includes("owner.cars.map(groupCard)"));
+  assert.ok(app.includes("groups.invited.map(groupCard)"));
 });
 
 test('each member quantity is capped at the published number of sets',()=>{
@@ -141,4 +143,31 @@ test('each member quantity is capped at the published number of sets',()=>{
   h.byAria('1减少数量').onClick();
   assert.equal(plus.disabled,false);
   assert.match(h.text(h.form),/每位成员最多选择 2 张/);
+});
+
+test('known owner cars are grouped by stable reference and not counted as participated until a claim exists',()=>{
+ const vm=require('node:vm'),ctx=vm.createContext({});
+ vm.runInContext(app.slice(app.indexOf('function partitionCars('),app.indexOf('async function home(){')),ctx);
+ const result=ctx.partitionCars([
+  {id:'owned',is_owner:true},
+  {id:'first',owner_name:'同名',followed_owner_ref:'first',is_participant:true,is_invited:true},
+  {id:'new',owner_name:'同名',followed_owner_ref:'first',is_followed_new:true},
+  {id:'invited-new',owner_name:'同名',followed_owner_ref:'first',is_followed_new:true,is_invited:true},
+  {id:'other-known',owner_name:'同名',followed_owner_ref:'other-known',is_participant:true},
+  {id:'invite',owner_name:'陌生',is_invited:true}]);
+ assert.deepEqual(Array.from(result.mine,c=>c.id),['owned']);
+ assert.deepEqual(Array.from(result.participated,c=>c.id),['first','other-known']);
+ assert.deepEqual(Array.from(result.invited,c=>c.id),['invite']);
+ assert.equal(result.owners.length,2);
+ assert.deepEqual(Array.from(result.owners[0].cars,c=>c.id),['new','invited-new']);
+ assert.equal(result.owners[1].cars.length,0);
+});
+test('followed car access and invite sharing stay server authorized',()=>{
+ assert.ok(sql.includes('h.user_uid=actor and hc.owner_uid<>actor'));
+ assert.ok(sql.includes('c.created_at>=f.first_claim_at'));
+ assert.ok(sql.includes('h.created_at<=c.created_at'));
+ assert.ok(sql.includes("'invite',car.invite"));
+ assert.ok(sql.includes("where c.invite=(p->>'invite')::uuid"));
+ assert.ok(app.includes("const share=c.invite?CardLinkCars.inviteLink"));
+ assert.ok(app.includes("button('分享车次',shareCar"));
 });

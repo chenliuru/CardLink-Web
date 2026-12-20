@@ -25,6 +25,8 @@ create table if not exists public.cl_web_claims (
 create unique index if not exists cl_web_claim_active_user_set_idx
   on public.cl_web_claims(car_id,set_no,user_uid) where status='ACTIVE';
 create index if not exists cl_web_claim_car_set_idx on public.cl_web_claims(car_id,set_no,status);
+create index if not exists cl_web_claim_user_history_idx on public.cl_web_claims(user_uid,created_at,car_id);
+create index if not exists cl_web_car_owner_created_idx on public.cl_web_cars(owner_uid,created_at);
 
 create table if not exists public.cl_web_claim_events (
   id uuid primary key default gen_random_uuid(),
@@ -138,22 +140,35 @@ begin
   if not exists(select 1 from public.cl_profiles where uid=actor) then raise exception '请先设置昵称'; end if;
 
   if p_action='list' then
-    return coalesce((select jsonb_agg(jsonb_build_object(
+    -- A persisted successful claim establishes the relationship, even if later cancelled or squeezed.
+    return coalesce((with followed as (
+      select distinct on (hc.owner_uid) hc.owner_uid,h.created_at as first_claim_at,hc.id as owner_ref
+      from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
+      where h.user_uid=actor and hc.owner_uid<>actor
+      order by hc.owner_uid,h.created_at,h.id
+    )
+    select jsonb_agg(jsonb_build_object(
       'id',c.id,'title',c.title,'artist',c.artist,'set_count',c.set_count,'total_cents',c.total_cents,
       'cutoff',c.cutoff,'is_owner',c.owner_uid=actor,'owner_name',pr.nickname,
       'revision',c.revision,
+      'is_participant',exists(select 1 from public.cl_web_claims h where h.car_id=c.id and h.user_uid=actor),
+      'is_invited',exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor),
+      'followed_owner_ref',f.owner_ref,
+      'is_followed_new',coalesce(c.created_at>=f.first_claim_at,false),
       'formed_count',(select count(*) from public.cl_web_sets s where s.car_id=c.id and s.state='formed'),
       'locked_count',(select count(*) from public.cl_web_sets s where s.car_id=c.id and s.state='locked')
-    ) order by c.created_at desc)
+    ) order by c.created_at desc,c.id)
     from public.cl_web_cars c join public.cl_profiles pr on pr.uid=c.owner_uid
-    where c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)),'[]'::jsonb);
+    left join followed f on f.owner_uid=c.owner_uid
+    where c.owner_uid=actor or c.created_at>=f.first_claim_at
+      or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
+      or exists(select 1 from public.cl_web_claims h where h.car_id=c.id and h.user_uid=actor)),'[]'::jsonb);
   end if;
 
   if p_action='join' then
-    car_id:=(p->>'id')::uuid;
-    if car_id is null and p ? 'invite' then select id into car_id from public.cl_web_cars where invite=(p->>'invite')::uuid; end if;
+    -- A car ID alone is not an invitation.
+    select c.id into car_id from public.cl_web_cars c where c.invite=(p->>'invite')::uuid;
     if car_id is null then raise exception '邀请链接无效'; end if;
-    if not exists(select 1 from public.cl_web_cars where id=car_id) then raise exception '邀请链接无效'; end if;
     insert into public.cl_web_car_access(car_id,user_uid) values(car_id,actor) on conflict do nothing;
     return jsonb_build_object('id',car_id);
   end if;
@@ -161,10 +176,12 @@ begin
   if p_action='detail' then
     car_id:=(p->>'id')::uuid;
     select c.* into car from public.cl_web_cars c where c.id=car_id and
-      (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor));
+      (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
+      or exists(select 1 from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
+        where h.user_uid=actor and (h.car_id=c.id or (hc.owner_uid=c.owner_uid and h.created_at<=c.created_at))));
     if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
     return (to_jsonb(car)-'owner_uid'-'request_id'-'invite')||jsonb_build_object(
-      'invite',case when car.owner_uid=actor then car.invite else null end,
+      'invite',car.invite, -- All authorized viewers may share this invitation.
       'is_owner',car.owner_uid=actor,
       'owner_name',(select nickname from public.cl_profiles where uid=car.owner_uid),
       'face_id',(select f.id from public.cl_web_faces f where f.car_id=car.id),
@@ -177,7 +194,9 @@ begin
 
   car_id:=(p->>'carId')::uuid;
   select c.* into car from public.cl_web_cars c where c.id=car_id and
-    (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor));
+    (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
+      or exists(select 1 from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
+        where h.user_uid=actor and (h.car_id=c.id or (hc.owner_uid=c.owner_uid and h.created_at<=c.created_at))));
   if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
   if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff','sets.expand') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;
