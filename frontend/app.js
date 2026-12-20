@@ -31,7 +31,7 @@ logout.addEventListener('click',()=>run(async()=>{const res=await auth.signOut()
 (async()=>{try{const cfg=window.CARDLINK_CONFIG;if(!cfg?.enabled||!cfg.publishableKey)throw Error('尚未配置内测云环境');if(!window.cloudbase)throw Error('无法加载云端登录组件');const app=window.cloudbase.init({env:cfg.env,region:cfg.region,accessKey:cfg.publishableKey});auth=typeof app.auth==='function'&&typeof app.auth.signInWithOtp!=='function'?app.auth():app.auth;db=app.rdb();flow=CardLinkAuthFlow.createFlow(auth);await start();}catch(err){panel(el('h1',{},'暂时无法连接'),el('p',{},err.message),button('重新连接',()=>location.reload(),'primary'));}})();
 
 async function carRpc(action,p={}){const res=await db.rpc('cl_web_b1',{p_action:action,p});if(res.error)throw Error(res.error.message||'车次服务暂不可用');return res.data;}
-async function b2Rpc(action,p={}){const res=await db.rpc('cl_web_b2',{p_action:action,p});if(res.error)throw Error(res.error.message||'B2 车次服务暂不可用');return res.data;}
+async function b2Rpc(action,p={}){const res=await db.rpc('cl_web_b2',{p_action:action,p});if(res.error){const e=res.error;const message=e.message||e.details||e.hint||'B2 车次服务暂不可用';throw Error(e.code?message+' ['+e.code+']':message);}return res.data;}
 function route(id){const u=new URL(location.href);u.search='';if(id)u.searchParams.set('car',id);history.replaceState(null,'',u.href);}
 function formatTime(value){return new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});}
 const cash=n=>CardLinkCars.money(n);
@@ -101,7 +101,8 @@ function claimForm(c){
  const resultBox=el('div',{class:'status'},'数量默认为0，选择后先预览排位。');let preview=null,previewCommandId=null;
  const quantities=()=>Object.fromEntries(rows.map(r=>[r.name,Number(r.node.value||0)]));
  const renderPreview=p=>{resultBox.replaceChildren(el('strong',{},'预览结果'));for(const item of p.results||[]){resultBox.append(el('p',{},item.kind==='REJECTED'?'失败：'+item.member_ids.join('、'):'第'+item.set_no+'套 · '+(item.kind==='SQUEEZE'?'可挤位':'空位')+' · '+item.member_ids.join('、')));}};
- const previewButton=button('预览排位',async()=>{const q=quantities();if(!Object.values(q).some(x=>x>0))throw Error('请至少选择一张成员卡');const commandId=crypto.randomUUID();previewCommandId=commandId;preview=await b2Rpc('claims.preview',{carId:c.id,quantities:q,commandId});renderPreview(preview);confirmButton.disabled=!(preview.accepted_count>0);},'primary');
- const confirmButton=button('确认认领',async()=>{if(!preview)throw Error('请先预览排位');await b2Rpc('claims.confirm',{carId:c.id,quantities:quantities(),commandId:previewCommandId,revision:preview.revision,digest:preview.digest});await detail(c.id);tell('认领已提交，排表已刷新。');},'primary');confirmButton.disabled=true;
+ const requestPreview=async()=>{const q=quantities();if(!Object.values(q).some(x=>x>0))throw Error('请至少选择一张成员卡');const commandId=crypto.randomUUID();const plan=await b2Rpc('claims.preview',{carId:c.id,quantities:q,commandId});return {q,commandId,plan};};
+ const previewButton=button('预览排位',async()=>{const next=await requestPreview();previewCommandId=next.commandId;preview=next.plan;renderPreview(preview);confirmButton.disabled=!(preview.accepted_count>0);},'primary');
+ const confirmButton=button('确认认领',async()=>{const next=await requestPreview();previewCommandId=next.commandId;preview=next.plan;renderPreview(preview);if(!(preview.accepted_count>0))throw Error('当前没有可认领的有效位置');await b2Rpc('claims.confirm',{carId:c.id,quantities:next.q,commandId:next.commandId,revision:preview.revision,digest:preview.digest});await detail(c.id);tell('认领已提交，排表已刷新。');},'primary');confirmButton.disabled=true;
  return el('div',{class:'share-area'},el('h2',{},'认领成员与数量'),el('p',{},c.is_owner?'车主也可以认领自己的成员。系统按数量逐层拆组，不手选套号。无完整空位时才按车规尝试一次挤位。':'系统按数量逐层拆组，不手选套号。无完整空位时才按车规尝试一次挤位。'),...rows.map(r=>r.row),previewButton,confirmButton,resultBox);
 }
