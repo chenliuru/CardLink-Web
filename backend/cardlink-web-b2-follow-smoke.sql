@@ -21,7 +21,13 @@ perform set_config('request.jwt.claims',jsonb_build_object('sub',viewer,'role','
 blocked:=false;begin perform public.cl_web_b2('detail',jsonb_build_object('id',new_id));exception when others then blocked:=sqlerrm like '无权查看%';end;if not blocked then raise exception 'Viewer accessed unrelated car';end if;
 perform set_config('request.jwt.claims',jsonb_build_object('sub',mem,'role','authenticated','is_anonymous',false)::text,true);list_rows:=public.cl_web_b2('list');
 if not exists(select 1 from jsonb_array_elements(list_rows) x where x->>'id'=new_id::text and x->>'is_followed_new'='true' and x->>'is_participant'='false' and x->>'is_invited'='false') then raise exception 'New follower car missing %',list_rows;end if;
-if exists(select 1 from jsonb_array_elements(list_rows) x where x->>'id' in (old_id::text,other_id::text)) then raise exception 'Old or other owner leaked';end if;
+if exists(select 1 from jsonb_array_elements(list_rows) x where x->>'id'=other_id::text) then raise exception 'Other owner leaked';end if;
+if not exists(select 1 from jsonb_array_elements(list_rows) x where x->>'id'=old_id::text and x->>'is_participant'='false' and x->>'is_followed_new'='false' and x->>'followed_owner_ref'=first_id::text) then raise exception 'Earlier car missing';end if;
+d:=public.cl_web_b2('detail',jsonb_build_object('id',old_id));if d->>'id'<>old_id::text then raise exception 'Earlier car detail missing';end if;
+q:=jsonb_build_object('carId',old_id,'quantities','{"1":1}'::jsonb,'commandId',gen_random_uuid());r:=public.cl_web_b2('claims.preview',q);if r->>'accepted_count'<>'1' then raise exception 'Earlier available car preview failed';end if;
+update public.cl_web_cars set cutoff=now()-interval '1 minute' where id=old_id;
+d:=public.cl_web_b2('detail',jsonb_build_object('id',old_id));if d->>'id'<>old_id::text then raise exception 'Closed car detail missing';end if;
+blocked:=false;begin perform public.cl_web_b2('claims.preview',q);exception when others then blocked:=sqlerrm='CAR_CLOSED';end;if not blocked then raise exception 'Closed car accepted claim';end if;
 d:=public.cl_web_b2('detail',jsonb_build_object('id',new_id));if d->>'invite' is distinct from new_inv::text then raise exception 'Follower cannot share';end if;
 if exists(select 1 from public.cl_web_car_access a where a.car_id=new_id and a.user_uid=mem) then raise exception 'Browse created invitation record';end if;
 perform set_config('request.jwt.claims',jsonb_build_object('sub',fresh,'role','authenticated','is_anonymous',false)::text,true);

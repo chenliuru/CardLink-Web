@@ -64,7 +64,7 @@ function formatTime(value){return new Date(value).toLocaleString('zh-CN',{timeZo
 const cash=n=>CardLinkCars.money(n);
 function groupCard(c){
  const thumb=el('div',{class:'car-thumb','data-car-id':c.id,'data-title':c.title},'加载卡面…');
- return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},thumb,el('div',{class:'car-card-info'},el('strong',{},c.title),el('p',{},c.artist+' · '+c.set_count+'套 · '+cash(c.total_cents)+'/套'),el('small',{},'车主：'+c.owner_name),el('small',{},'截车 '+formatTime(c.cutoff))));
+ return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},thumb,el('div',{class:'car-card-info'},el('div',{class:'car-card-heading'},el('strong',{},c.title),Date.parse(c.cutoff)<=Date.now()?el('span',{class:'tag'},'已截车'):null,c.is_participant&&!c.is_owner?el('span',{class:'tag participation-tag'},'曾参与'):null),el('p',{},c.artist+' · '+c.set_count+'套 · '+cash(c.total_cents)+'/套'),el('small',{},'车主：'+c.owner_name),el('small',{},'截车 '+formatTime(c.cutoff))));
 }
 function loadCarThumbnails(){
  const holders=[...root.querySelectorAll('.car-thumb')];
@@ -79,20 +79,20 @@ function partitionCars(cars){
   if(car.is_owner){mine.push(car);continue;}
   if(car.followed_owner_ref){
    if(!owners.has(car.followed_owner_ref))owners.set(car.followed_owner_ref,{name:car.owner_name,cars:[]});
-   if(car.is_followed_new&&!car.is_participant)owners.get(car.followed_owner_ref).cars.push(car);
+   owners.get(car.followed_owner_ref).cars.push(car);
   }
   if(car.is_participant)participated.push(car);
-  else if(!car.is_followed_new&&car.is_invited)invited.push(car);
+  else if(!car.followed_owner_ref&&car.is_invited)invited.push(car);
  }
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 async function home(){
  route();const cars=await b2Rpc('list'),groups=partitionCars(cars);
- const known=groups.owners.map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个新车次')),owner.cars.length?owner.cars.map(groupCard):el('p',{class:'empty'},'暂无未认领的新车次。')));
+ const known=groups.owners.map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.length?owner.cars.map(groupCard):el('p',{class:'empty'},'暂无车次。')));
  panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),button('＋ 创建车次',()=>createForm(),'primary'),
  el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
  el('h2',{},'我参与的'),groups.participated.map(groupCard),groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
- el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主的新车次。'),
+ el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主发布的所有车次。'),
  groups.invited.length?el('div',{},el('h2',{},'受邀待认领'),groups.invited.map(groupCard)):null,
  button('重新读取个人资料',start,'quiet'));
  loadCarThumbnails();
@@ -190,6 +190,7 @@ function claimBoard(c){
  return el('div',{class:'claim-board'},el('h3',{},'当前排表'),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},el('th',{},'套数'),...c.members.map(m=>el('th',{},m.name)))),el('tbody',{},c.sets.map(s=>el('tr',{},el('th',{},'第'+s.no+'套 · '+(states[s.state]||s.state)),...cells(s)))))));
 }
 function claimForm(c,byMember=false){
+ if(Date.parse(c.cutoff)<=Date.now())return el('div',{class:'status'},'此车次已截车，可查看排表，不能新增认领。');
  if(!c.sets.some(s=>s.state==='open'))return el('div',{class:'status'},'当前没有可认领的未成车套数。');
  const rows=[];
  const quantityLimit=Math.max(0,Math.min(100,Number(c.set_count)||0));

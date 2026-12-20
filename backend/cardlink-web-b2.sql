@@ -160,7 +160,7 @@ begin
     ) order by c.created_at desc,c.id)
     from public.cl_web_cars c join public.cl_profiles pr on pr.uid=c.owner_uid
     left join followed f on f.owner_uid=c.owner_uid
-    where c.owner_uid=actor or c.created_at>=f.first_claim_at
+    where c.owner_uid=actor or f.owner_ref is not null
       or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
       or exists(select 1 from public.cl_web_claims h where h.car_id=c.id and h.user_uid=actor)),'[]'::jsonb);
   end if;
@@ -178,7 +178,7 @@ begin
     select c.* into car from public.cl_web_cars c where c.id=car_id and
       (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
       or exists(select 1 from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
-        where h.user_uid=actor and (h.car_id=c.id or (hc.owner_uid=c.owner_uid and h.created_at<=c.created_at))));
+        where h.user_uid=actor and (h.car_id=c.id or hc.owner_uid=c.owner_uid)));
     if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
     return (to_jsonb(car)-'owner_uid'-'request_id'-'invite')||jsonb_build_object(
       'invite',car.invite, -- All authorized viewers may share this invitation.
@@ -196,7 +196,7 @@ begin
   select c.* into car from public.cl_web_cars c where c.id=car_id and
     (c.owner_uid=actor or exists(select 1 from public.cl_web_car_access a where a.car_id=c.id and a.user_uid=actor)
       or exists(select 1 from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
-        where h.user_uid=actor and (h.car_id=c.id or (hc.owner_uid=c.owner_uid and h.created_at<=c.created_at))));
+        where h.user_uid=actor and (h.car_id=c.id or hc.owner_uid=c.owner_uid)));
   if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
   if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff','sets.expand') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;

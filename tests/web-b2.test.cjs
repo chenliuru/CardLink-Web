@@ -145,12 +145,13 @@ test('each member quantity is capped at the published number of sets',()=>{
   assert.match(h.text(h.form),/每位成员最多选择 2 张/);
 });
 
-test('known owner cars are grouped by stable reference and not counted as participated until a claim exists',()=>{
+test('all known owner cars are grouped by stable reference including old and participated cars',()=>{
  const vm=require('node:vm'),ctx=vm.createContext({});
  vm.runInContext(app.slice(app.indexOf('function partitionCars('),app.indexOf('async function home(){')),ctx);
  const result=ctx.partitionCars([
   {id:'owned',is_owner:true},
   {id:'first',owner_name:'同名',followed_owner_ref:'first',is_participant:true,is_invited:true},
+  {id:'old',owner_name:'同名',followed_owner_ref:'first',is_followed_new:false},
   {id:'new',owner_name:'同名',followed_owner_ref:'first',is_followed_new:true},
   {id:'invited-new',owner_name:'同名',followed_owner_ref:'first',is_followed_new:true,is_invited:true},
   {id:'other-known',owner_name:'同名',followed_owner_ref:'other-known',is_participant:true},
@@ -159,15 +160,23 @@ test('known owner cars are grouped by stable reference and not counted as partic
  assert.deepEqual(Array.from(result.participated,c=>c.id),['first','other-known']);
  assert.deepEqual(Array.from(result.invited,c=>c.id),['invite']);
  assert.equal(result.owners.length,2);
- assert.deepEqual(Array.from(result.owners[0].cars,c=>c.id),['new','invited-new']);
- assert.equal(result.owners[1].cars.length,0);
+ assert.deepEqual(Array.from(result.owners[0].cars,c=>c.id),['first','old','new','invited-new']);
+ assert.deepEqual(Array.from(result.owners[1].cars,c=>c.id),['other-known']);
 });
 test('followed car access and invite sharing stay server authorized',()=>{
  assert.ok(sql.includes('h.user_uid=actor and hc.owner_uid<>actor'));
- assert.ok(sql.includes('c.created_at>=f.first_claim_at'));
- assert.ok(sql.includes('h.created_at<=c.created_at'));
+ assert.ok(sql.includes('where c.owner_uid=actor or f.owner_ref is not null'));
+ assert.ok(sql.includes('(h.car_id=c.id or hc.owner_uid=c.owner_uid)'));
+ assert.doesNotMatch(sql,/h\.created_at<=c\.created_at/);
  assert.ok(sql.includes("'invite',car.invite"));
  assert.ok(sql.includes("where c.invite=(p->>'invite')::uuid"));
  assert.ok(app.includes("const share=c.invite?CardLinkCars.inviteLink"));
  assert.ok(app.includes("button('分享车次',shareCar"));
+});
+
+test('closed car shows archival notice instead of a quantity selector',()=>{
+ const vm=require('node:vm'),ctx=vm.createContext({el:(tag,props,...children)=>({tag,props,children})});
+ vm.runInContext(app.slice(app.indexOf('function claimForm(')),ctx);
+ const result=ctx.claimForm({cutoff:'2000-01-01T00:00:00Z',sets:[{state:'open'}]});
+ assert.match(result.children[0],/已截车/);
 });
