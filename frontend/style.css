@@ -69,12 +69,11 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .follow-owner>.car-line{margin-bottom:8px}
 .follow-owner .empty{margin:6px 0}
 .follow-owner .car-card{margin:6px 0}
-.share-box .row{gap:8px;margin-top:8px}
-.share-box .row .primary{width:auto;flex:1;margin:0}
-.share-box .row .quiet{margin:0}
 .detail-share{padding:8px 12px;min-height:36px;background:#f0edf8;margin-bottom:8px}
 
 .car-card-heading{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .car-card-heading strong{min-width:0}
 .car-card-heading .tag{font-size:11px;padding:1px 6px}
 .participation-tag{background:#e6f2e9;color:#356a51}
+
+.detail-share-wrap{margin-bottom:8px}.share-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.share-line .detail-share{margin:0}.share-feedback{font-size:13px;color:#5f537d}.share-manual{width:100%;margin-top:8px}.share-manual[hidden]{display:none}.share-copy-buffer{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}

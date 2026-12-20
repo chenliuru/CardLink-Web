@@ -180,3 +180,44 @@ test('closed car shows archival notice instead of a quantity selector',()=>{
  const result=ctx.claimForm({cutoff:'2000-01-01T00:00:00Z',sets:[{state:'open'}]});
  assert.match(result.children[0],/已截车/);
 });
+
+function sharingHarness({clipboard='success',legacy=true}={}){
+ const vm=require('node:vm'),writes=[],legacyWrites=[],focus=[];
+ const node=(tag,props={},...children)=>({tag,...props,children:children.flat(Infinity),textContent:'',hidden:!!props.hidden,
+  focus(){focus.push(tag);},select(){this.selected=true;},setSelectionRange(){},remove(){this.removed=true;}});
+ const previous={focus(){focus.push('previous');}};
+ let buffer;
+ const doc={activeElement:previous,body:{append(n){buffer=n;}},execCommand(command){assert.equal(command,'copy');legacyWrites.push(buffer.value);return legacy;}};
+ const navigator={share(){throw Error('must not invoke native share');}};
+ if(clipboard!=='missing')navigator.clipboard={async writeText(value){writes.push(value);if(clipboard==='denied')throw Error('denied');}};
+ const ctx=vm.createContext({el:node,button:(label,fn,cls)=>node('button',{class:cls,onClick:fn},label),navigator,document:doc});
+ vm.runInContext(app.slice(app.indexOf('function legacyCopyLink('),app.indexOf('async function detail(')),ctx);
+ const link='https://example.test/web-b2/?invite=some-token';
+ const box=ctx.shareControl(link),line=box.children[0],share=line.children[0],feedback=line.children[1],manual=box.children[1];
+ return {link,box,share,feedback,manual,writes,legacyWrites,focus,get buffer(){return buffer;}};
+}
+
+test('one share control directly copies invite URL with inline success feedback',async()=>{
+ const h=sharingHarness();
+ assert.equal(h.manual.hidden,true);
+ await h.share.onClick();
+ assert.deepEqual(h.writes,[h.link]);assert.deepEqual(h.legacyWrites,[]);
+ assert.equal(h.feedback.textContent,'邀请链接已复制');assert.equal(h.manual.hidden,true);
+ assert.equal((app.match(/button\('分享车次'/g)||[]).length,1);
+ assert.doesNotMatch(app,/navigator\.share|分享车次'\),el\('p'|复制邀请链接|shareBox/);
+ assert.equal((app.match(/share\?shareControl\(share\):null/g)||[]).length,1);
+});
+
+test('sharing falls back to legacy clipboard when modern clipboard is absent or denied',async()=>{
+ for(const clipboard of ['missing','denied']){
+  const h=sharingHarness({clipboard});await h.share.onClick();
+  assert.deepEqual(h.legacyWrites,[h.link]);assert.equal(h.buffer.removed,true);
+  assert.equal(h.feedback.textContent,'邀请链接已复制');assert.equal(h.manual.hidden,true);
+ }
+});
+
+test('clipboard failure reveals selectable invitation URL without falsely reporting success',async()=>{
+ const h=sharingHarness({clipboard:'denied',legacy:false});await h.share.onClick();
+ assert.equal(h.feedback.textContent,'无法自动复制，请长按下方链接复制。');
+ assert.equal(h.manual.value,h.link);assert.equal(h.manual.hidden,false);assert.equal(h.manual.selected,true);
+});
