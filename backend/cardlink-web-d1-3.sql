@@ -129,7 +129,7 @@ begin
     if current_stage='ARRIVED' and stage<>'CLOSED' then raise exception '全部到货后下一节点为采购完成'; end if;
     if stage='ORDERED' then
       encoded:=p->>'orderProof';
-      if encoded is null or encoded !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$' or char_length(encoded)>450000 then raise exception '已下单必须上传 JPEG 下单截图'; end if;
+      if encoded is null or encoded !~ ('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}'||chr(36)) or char_length(encoded)>450000 then raise exception '已下单必须上传 JPEG 下单截图'; end if;
       img:=decode(substring(encoded from 24),'base64');
       if octet_length(img) not between 4 and 337500 or substring(img from 1 for 3)<>decode('ffd8ff','hex') or substring(img from octet_length(img)-1 for 2)<>decode('ffd9','hex') then raise exception '下单截图无效或过大'; end if;
     end if;
