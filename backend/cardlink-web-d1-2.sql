@@ -137,7 +137,7 @@ begin
       raise exception '全部到货后已有到货记录，不能直接撤回';
     end if;
     update public.cl_web_fulfillment_events
-       set active=false,note=case when note='' then '已撤回' else note||'（已撤回）' end
+       set active=false,note=case when coalesce(note,'')='' then '已撤回' else note||'（已撤回）' end
      where id=latest_event_id;
     result:=jsonb_build_object('ok',true,'id',latest_event_id,'stage',stage,'undone',true);
   elsif p_action='arrival.mark' then
