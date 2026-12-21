@@ -121,4 +121,48 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .bill-proof-row p{margin:3px 0}
 .bill-proof-row button{flex-shrink:0}
 .bill-proof-image{display:block;width:100%;max-height:65vh;object-fit:contain;border-radius:8px;background:#f5f4f8}
+
+/* C2.4 visual refresh: activity-first hierarchy for mobile and desktop. */
+:root{--ink:#29243e;--muted:#77718a;--line:#e7e3ef;--surface:#fff;--soft:#f7f5fb;--accent:#6555a3;--accent-soft:#f0ecfb;--success-soft:#e8f4ec}
+body{background:linear-gradient(180deg,#faf9fd 0,#f5f4fa 280px);color:var(--ink)}
+header{height:68px;max-width:760px;padding:0 20px;border-bottom:1px solid rgba(231,227,239,.72)}
+.brand{font-size:24px}.brand span{font-size:11px;color:var(--muted)}
+main{max-width:760px;margin:24px auto 36px;padding:0 16px}
+.panel{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}
+.auth-screen main{max-width:460px;margin-top:44px}.auth-screen .panel{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:28px;box-shadow:0 14px 42px rgba(46,35,82,.08)}
+.app-screen .panel>h1{font-size:29px;letter-spacing:-.5px}.app-screen .panel>p{font-size:14px}
+.app-screen .panel>h2{font-size:16px;color:#514680;margin:26px 2px 10px;padding-top:4px}
+.app-screen .panel>.car-line:first-child{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 6px 20px rgba(46,35,82,.045)}
+.app-screen .panel>.car-line:first-child h1{font-size:22px}
+.app-screen .panel>.share-area,.app-screen .panel>.follow-owner,.app-screen .panel>.bill-owner-group{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 6px 20px rgba(46,35,82,.04)}
+.app-screen .panel>.share-area{margin-top:14px}.app-screen .panel>.share-area h2{margin:0 0 5px;color:var(--ink)}
+.app-screen .panel>.share-area p{margin-bottom:10px}
+.app-screen .panel>.car-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 15px rgba(46,35,82,.035)}
+.app-screen .panel>.car-card:hover{border-color:#c7bce8;transform:translateY(-1px)}
+.car-card{transition:transform .15s,border-color .15s,box-shadow .15s}
+.bill-home-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.bill-home-nav button{border:1px solid var(--line);background:var(--surface);color:var(--ink);min-height:48px;padding:9px 8px}
+.bill-home-nav button:hover{border-color:#bdb4e7;background:var(--accent-soft)}
+.bill-car-controls{background:linear-gradient(135deg,#f1edfc,#faf9ff)!important;border-color:#ddd4f5!important}
+.bill-car-controls p{max-width:54ch}
+.bill-car-controls button{width:auto;min-width:170px;margin-top:4px}.bill-car-controls .primary{background:var(--accent)}
+.detail-share-wrap{margin:12px 0}.detail-share{background:var(--surface);border:1px solid var(--line)}
+.tags{margin:14px 0}.tag{background:var(--accent-soft);color:#594894}
+.cover{max-height:360px;border-radius:18px;background:#efedf5;margin:14px 0}
+.seat-table{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px}.seat-table td{background:#f5f3f9}.seat-table th{color:#5f5873}
+.form-section{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 10px 28px rgba(46,35,82,.06)}
+.form-section>h1{margin-top:8px}.form-section .member-head{padding-top:16px;border-top:1px solid var(--line)}
+.pricing-picker{background:var(--soft);border-radius:12px;padding:10px;margin-top:10px}
+.bill-metrics{gap:10px;margin:18px 0}.bill-metric{background:var(--surface);border-color:var(--line);min-height:82px;padding:12px}.bill-metrics strong{font-size:20px;color:var(--ink)}
+.bill-card{background:var(--surface);border-color:var(--line);box-shadow:0 5px 18px rgba(46,35,82,.035)}
+.bill-owner-group{box-shadow:0 5px 18px rgba(46,35,82,.035)}
+.bill-actions button{border:1px solid var(--line);background:#faf9fd}.bill-actions .primary{border:0;background:var(--accent)}
+.bill-proof-list{border-color:var(--line)}
+footer{max-width:680px;color:#8a8498;margin-top:30px}
+@media(max-width:560px){
+ header{height:60px;padding:0 16px}.brand{font-size:22px}main{margin-top:16px;padding:0 12px}.app-screen .panel>h1{font-size:25px}
+ .app-screen .panel>.share-area,.app-screen .panel>.follow-owner,.app-screen .panel>.bill-owner-group{padding:14px;border-radius:16px}
+ .bill-home-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-home-nav button:last-child:nth-child(3){grid-column:span 2}
+ .bill-car-controls button{width:100%;min-width:0}.form-section{padding:18px;border-radius:18px}
+}
 .lock-area>label:not(.consent){margin-top:12px}
