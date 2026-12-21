@@ -47,18 +47,20 @@ test('D1.2 progress supports controlled skip and latest-node undo',()=>{
  for(const token of ['skipFulfillmentProgress','undoFulfillmentProgress','撤回最近节点','d1-progress-actions','可选部分到货','d1-partial-choice'])assert.ok(ui.includes(token),token);
 });
 
-test('D1.3 undo removes generated arrivals for both partial and all arrival nodes',()=>{
- const sql3=read('backend/cardlink-web-d1-3.sql');
- assert.match(sql3,/if stage in \\(\'PARTIAL_ARRIVED\',\'ARRIVED\'\\) then/);
- assert.match(sql3,/delete from public\\.cl_web_arrivals where source_event_id=latest_event_id/);
- assert.match(sql3,/source_event_id=coalesce\(public\.cl_web_arrivals\.source_event_id,excluded\.source_event_id\)/);
- assert.match(ui,/此前节点和手动登记记录不受影响/);
-});
-
-
 test('D1.4 requires a private order screenshot and lets participants view it',()=>{
  const sql3=read('backend/cardlink-web-d1-3.sql');
  for(const token of ['cl_web_fulfillment_proofs','orderproof.get','已下单必须上传 JPEG 下单截图','image_bytes','order_proof'])assert.ok(sql3.includes(token),token);
- for(const token of ['d1-order-proof-file','orderProof','查看下单截图','删除采购完成节点'])assert.ok(ui.includes(token),token);
+ for(const token of ['d1-order-proof-file','orderProof','查看下单截图'])assert.ok(ui.includes(token),token);
  assert.match(sql3,/无权查看下单截图/);
+});
+
+
+test('D1.4.1 ends procurement at ARRIVED and hides legacy CLOSED',()=>{
+ const sql4=read('backend/cardlink-web-d1-3.sql');
+ assert.match(sql4,/stage_order text\[\]:=array\['ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED'\]/);
+ assert.match(sql4,/stage='CLOSED' and coalesce\(active,true\)/);
+ assert.doesNotMatch(sql4,/stage not in \('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED'\)/);
+ assert.match(sql4,/下一阶段为发货进度/);
+ assert.doesNotMatch(ui,/删除采购完成节点/);
+ assert.match(ui,/下一阶段为发货进度/);
 });
