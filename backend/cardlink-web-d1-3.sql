@@ -1,6 +1,13 @@
 -- D1.3 optional partial-arrival selection and reversible partial arrivals.
--- Existing rows are retained. Newly generated arrivals record their source progress event.
+-- D1.4.1 removes CLOSED from procurement. Existing rows are retained and legacy CLOSED events are hidden from the active state machine.
+-- Newly generated arrivals record their source progress event.
 begin;
+
+-- Procurement now ends at ARRIVED. Keep legacy CLOSED rows as audit history but remove them from the active state.
+update public.cl_web_fulfillment_events
+   set active=false,
+       note=case when coalesce(note,'')='' then '采购完成节点已停用' else note||'（采购完成节点已停用）' end
+ where stage='CLOSED' and coalesce(active,true);
 
 -- Private proof attached to the owner's ORDERED procurement node.
 create table if not exists public.cl_web_fulfillment_proofs (
@@ -30,7 +37,7 @@ declare
   target_stage text; target_rank int; latest_event_id uuid; event_id uuid;
   next_stages text[]; selected jsonb; selected_item jsonb;
   proof_id uuid; encoded text; img bytea; proof public.cl_web_fulfillment_proofs%rowtype;
-  stage_order text[]:=array['ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED'];
+  stage_order text[]:=array['ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED'];
   car public.cl_web_cars%rowtype; claim public.cl_web_claims%rowtype;
 begin
   if actor is null or actor='' or auth.role() is distinct from 'authenticated'
@@ -47,7 +54,7 @@ begin
     ) then raise exception '无权查看履约进度'; end if;
     select e.stage into current_stage
       from public.cl_web_fulfillment_events e
-     where e.car_id=car_id and coalesce(e.active,true)
+     where e.car_id=car_id and coalesce(e.active,true) and e.stage=any(stage_order)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
     if stage_rank=0 then next_stages:=array['ORDERED'];
@@ -65,7 +72,7 @@ begin
       'events',coalesce((select jsonb_agg(jsonb_build_object(
         'id',e.id,'stage',e.stage,'note',e.note,'active',coalesce(e.active,true),'created_at',e.created_at,
         'order_proof',(select jsonb_build_object('id',fp.id,'created_at',fp.created_at) from public.cl_web_fulfillment_proofs fp where fp.event_id=e.id)
-      ) order by e.created_at asc,e.id asc) from public.cl_web_fulfillment_events e where e.car_id=car_id),'[]'::jsonb),
+      ) order by e.created_at asc,e.id asc) from public.cl_web_fulfillment_events e where e.car_id=car_id and e.stage=any(stage_order)),'[]'::jsonb),
       'arrivals',coalesce((select jsonb_agg(jsonb_build_object(
         'id',a.id,'claim_id',a.claim_id,'user_uid',a.user_uid,'user_name',coalesce(pr.nickname,''),
         'set_no',cl.set_no,'member_name',a.member_name,'arrived_at',a.arrived_at,
@@ -114,19 +121,18 @@ begin
 
   if p_action='progress.add' then
     stage:=p->>'stage'; note:=btrim(coalesce(p->>'note','')); selected:=coalesce(p->'arrivals','[]'::jsonb);
-    if stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED')
+    if stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED')
        or char_length(note)>500 then raise exception '履约进度参数无效'; end if;
     select e.stage into current_stage
       from public.cl_web_fulfillment_events e
-     where e.car_id=car_id and coalesce(e.active,true)
+     where e.car_id=car_id and coalesce(e.active,true) and e.stage=any(stage_order)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
     if stage_rank=0 and stage<>'ORDERED' then raise exception '采购进度必须从已下单开始'; end if;
-    if current_stage='CLOSED' then raise exception '采购进度已完成'; end if;
+    if current_stage='ARRIVED' then raise exception '采购进度已完成，下一阶段为发货进度'; end if;
     if current_stage='ORDERED' and stage<>'IN_TRANSIT' then raise exception '下一节点为运输中'; end if;
     if current_stage='IN_TRANSIT' and stage not in ('PARTIAL_ARRIVED','ARRIVED') then raise exception '下一节点可选择部分到货或全部到货'; end if;
     if current_stage='PARTIAL_ARRIVED' and stage<>'ARRIVED' then raise exception '部分到货后下一节点为全部到货'; end if;
-    if current_stage='ARRIVED' and stage<>'CLOSED' then raise exception '全部到货后下一节点为采购完成'; end if;
     if stage='ORDERED' then
       encoded:=p->>'orderProof';
       if encoded is null or encoded !~ ('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}'||chr(36)) or char_length(encoded)>450000 then raise exception '已下单必须上传 JPEG 下单截图'; end if;
@@ -173,11 +179,11 @@ begin
     result:=jsonb_build_object('ok',true,'id',event_id,'stage',stage,'created_at',arrival_time,'selected_count',case when jsonb_typeof(selected)='array' then jsonb_array_length(selected) else 0 end,'bulk_arrival',stage in ('PARTIAL_ARRIVED','ARRIVED'));
   elsif p_action='progress.skip' then
     target_stage:=p->>'stage'; note:=btrim(coalesce(p->>'note',''));
-    if target_stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED')
+    if target_stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED')
        or note='' or char_length(note)>500 then raise exception '跳过节点参数无效'; end if;
     select e.stage into current_stage
       from public.cl_web_fulfillment_events e
-     where e.car_id=car_id and coalesce(e.active,true)
+     where e.car_id=car_id and coalesce(e.active,true) and e.stage=any(stage_order)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
     target_rank:=array_position(stage_order,target_stage);
@@ -200,7 +206,7 @@ begin
   elsif p_action='progress.undo' then
     select e.id,e.stage into latest_event_id,stage
       from public.cl_web_fulfillment_events e
-     where e.car_id=car_id and coalesce(e.active,true)
+     where e.car_id=car_id and coalesce(e.active,true) and e.stage=any(stage_order)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     if latest_event_id is null then raise exception '当前没有可撤回的采购节点'; end if;
     if stage in ('PARTIAL_ARRIVED','ARRIVED') then
@@ -217,7 +223,7 @@ begin
     if claim_id is null or member_name='' or char_length(member_name)>80 then raise exception '到货卡片参数无效'; end if;
     select e.stage into current_stage
       from public.cl_web_fulfillment_events e
-     where e.car_id=car_id and coalesce(e.active,true)
+     where e.car_id=car_id and coalesce(e.active,true) and e.stage=any(stage_order)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     if coalesce(array_position(stage_order,current_stage),0)<array_position(stage_order,'PARTIAL_ARRIVED') then raise exception '请先记录部分到货，再登记到货'; end if;
     select cl.* into claim from public.cl_web_claims cl
