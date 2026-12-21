@@ -28,3 +28,12 @@ test('C2.4 frontend exposes owner settings and member payment info without chang
  for(const token of ['收款信息','paymentSettingsPage','查看收款信息','c24Rpc','notifications.list','notifications.read'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.doesNotMatch(app,/cloud\.callFunction/);
 });
+test('C2.4 member bills expose owner identity and payment details for review bills',()=>{
+ assert.match(read('backend/cardlink-web-c1.sql'),/'owner_uid',x\.owner_uid/);
+ assert.match(ui,/\['UNPAID','REJECTED','PENDING_REVIEW'\]\.includes\(b\.status\)/);
+});
+test('C2.4 bill metrics are clickable and due bills are grouped by owner',()=>{
+ for(const token of ['bill-metric','bill-owner-group','onFilter','按车主分组','合并本组待付款'])assert.ok(ui.includes(token),token);
+ assert.match(ui,/f==='DUE'/);
+ assert.match(ui,/scope\|\|root/);
+});

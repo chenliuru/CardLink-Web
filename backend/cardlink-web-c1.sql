@@ -106,7 +106,7 @@ begin
   cid:=(p->>'carId')::uuid;
   return coalesce((select jsonb_agg(jsonb_build_object(
    'id',x.id,'car_id',x.car_id,'car_title',c0.title,'kind',x.kind,'title',x.title,
-   'owner_name',own.nickname,'member_name',usr.nickname,'original_cents',x.original_cents,'active_cents',x.active_cents,
+   'owner_uid',x.owner_uid,'owner_name',own.nickname,'member_name',usr.nickname,'original_cents',x.original_cents,'active_cents',x.active_cents,
    'status',x.status,'due_at',x.due_at,'overdue',x.status in ('UNPAID','REJECTED') and x.due_at<now(),
    'instruction',x.instruction,'created_at',x.created_at,'confirmed_cents',x.confirmed_cents,'confirmed_at',x.confirmed_at,
    'private_resolution',x.private_resolution,'is_owner',x.owner_uid=actor,

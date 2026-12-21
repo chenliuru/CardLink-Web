@@ -81,9 +81,11 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 /* C1 billing: compact, mobile-friendly, same visual language as car detail. */
 .bill-home-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .bill-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
-.bill-metrics>div{background:#f6f4fa;border:1px solid #eeeaf3;border-radius:12px;padding:10px;min-width:0}
+.bill-metric{display:block;width:100%;text-align:left;background:#f6f4fa;border:1px solid #eeeaf3;border-radius:12px;padding:10px;min-width:0;color:#25233c;transition:border-color .15s,background .15s,transform .15s}
+.bill-metric:hover,.bill-metric:focus-visible{background:#eeeaf8;border-color:#bdb4e7;transform:translateY(-1px)}
 .bill-metrics small{display:block;color:#776f86;font-size:12px}
 .bill-metrics strong{display:block;font-size:18px;overflow-wrap:anywhere}
+.bill-metric-hint{display:block;color:#6555a3;font-size:11px;margin-top:3px}
 .bill-filter{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0}
 .bill-card{border:1px solid #e8e4ef;border-radius:14px;margin:12px 0;padding:14px;overflow-wrap:anywhere}
 .bill-card .car-line>strong{min-width:0}
@@ -108,6 +110,10 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .bill-events summary{cursor:pointer}.bill-events>div{color:#5f596d;border-top:1px solid #eeeaf3;padding:8px 0}
 .bill-events small{display:block;font-size:11px}.bill-events p{margin:2px 0;font-size:12px}
 .bill-preview{max-height:42vh;overflow-y:auto}.bill-preview>div{margin:8px 0}
+.bill-owner-group{margin:16px 0;padding:12px;border:1px solid #e5e2ed;border-radius:14px;background:#fff}
+.bill-owner-group h2{margin:0;font-size:17px}
+.bill-owner-group>.primary{margin-top:10px}
+.bill-owner-group .bill-card{background:#fcfbfe}
 
 .bill-proof-list{margin:14px 0;border-top:1px solid var(--line,#e5e3eb);padding-top:8px}
 .bill-proof-list h3{font-size:15px;margin:4px 0 8px}
