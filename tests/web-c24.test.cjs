@@ -25,15 +25,23 @@ test('C2.4 extra bill derives participant from an existing owner bill',()=>{
  for(const token of ['创建补款','extra.create','sourceBillId'])assert.ok(ui.includes(token),token);
 });
 test('C2.4 frontend exposes owner settings and member payment info without changing login',()=>{
- for(const token of ['收款信息','paymentSettingsPage','查看收款信息','c24Rpc','notifications.list','notifications.read'])assert.ok(ui.includes(token)||app.includes(token),token);
+ for(const token of ['收款信息','paymentSettingsPage','查看车主收款信息','设置收款信息','c24Rpc','notifications.list','notifications.read'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.doesNotMatch(app,/cloud\.callFunction/);
 });
 test('C2.4 member bills expose owner identity and payment details for review bills',()=>{
  assert.match(read('backend/cardlink-web-c1.sql'),/'owner_uid',x\.owner_uid/);
  assert.match(ui,/\['UNPAID','REJECTED','PENDING_REVIEW'\]\.includes\(b\.status\)/);
+ assert.match(ui,/const billActive=b=>\['UNPAID','REJECTED','PENDING_REVIEW','PAID'\]\.includes\(b\.status\)/);
+ assert.match(ui,/查看车主收款信息/);
 });
 test('C2.4 bill metrics are clickable and due bills are grouped by owner',()=>{
  for(const token of ['bill-metric','bill-owner-group','onFilter','按车主分组','合并本组待付款'])assert.ok(ui.includes(token),token);
  assert.match(ui,/f==='DUE'/);
  assert.match(ui,/scope\|\|root/);
+});
+test('C2.4 owner entry and participated cars are grouped by owner',()=>{
+ assert.match(app,/设置收款信息/);
+ assert.match(ui,/设置 \/ 查看收款信息/);
+ assert.match(app,/participatedOwners/);
+ assert.match(app,/car\.followed_owner_ref\|\|car\.owner_uid\|\|car\.owner_id\|\|car\.owner_name/);
 });
