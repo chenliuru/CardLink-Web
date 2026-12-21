@@ -114,7 +114,7 @@ async function submitBatch(list,refresh){
 async function reviewBatch(batch,refresh,decision){
  const value=await c24Rpc('batch.get',{batchId:batch.id});
  const image=el('img',{src:value.image,alt:'合并付款凭证',class:'bill-proof-image'});
- const note=await askDialog({title:decision==='APPROVED'?'通过合并付款':'驳回合并付款',message:batch.user_name+' · '+cash(batch.submitted_cents),summary:image,reasonLabel:decision==='REJECTED'?'驳回原因':'核款说明',confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
+ const note=await askDialog({title:decision==='APPROVED'?'通过合并付款':'驳回合并付款',message:batch.user_name+' · '+cash(batch.submitted_cents),summary:image,reasonLabel:decision==='REJECTED'?'驳回原因':null,confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
  if(note===null)return;
  await c24Rpc('batch.review',{batchId:batch.id,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()});await refresh();tell(decision==='APPROVED'?'合并付款已核款通过。':'已驳回合并付款，车员可重新提交。');
 }
