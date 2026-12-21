@@ -53,3 +53,11 @@
 - 已为 `style.css`、`auth-flow.js`、`billing.js`、`app.js` 更新资源版本参数为 `c2-billnav-20261221`。本地 6/6 测试及语法检查通过。
 - 提交 `d0fe3f3a32527825d7c801ba02bdf01bdc0dfb89` 已发布为静态托管版本 `cardlink-web-c24-003`，状态成功。线上页面已确认加载 `billing.js?v=c2-billnav-20261221`。
 - 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c242
+
+
+## 2026-12-21 C2.4.3 收款入口与车次列表修订
+- 收款信息入口移到车次详情顶部。车主可直接点击“设置 / 查看收款信息”，参与者在车次详情可直接点击“查看车主收款信息”，已有账单入口继续保留。
+- “我的车主”下的车次过滤 `set_count=0` 的整车取消记录，保留已参与车次和历史账单数据，不删除数据库记录。
+- 本地 C2.4 测试 7/7 通过，`app.js`、`billing.js` 语法检查通过。源码提交为 `28f499cfd8b998d21426f62a1d67bf2facc7fd3d`、`2e317cb39129bfff43cabfa8caca9d14517575f1`、`bc84b037ee22c05899943167772937778e616300`、`8256982bc3969af1a32321ea7b90325556cd58fc`。
+- 静态托管版本 `cardlink-web-c24-005` 已成功发布到 `/web-c2`，新资源参数为 `c2-payment-entry-20261221`。现有数据库和账号未改动。
+- 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c241
