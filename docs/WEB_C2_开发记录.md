@@ -58,4 +58,4 @@
 - 保留“已下单 → 运输中 → 部分到货 → 全部到货 → 采购完成”的顺序校验。
 - 车主可以只跳过当前下一个节点，并必须填写原因。系统记录目标节点和跳过说明，不能跨越多个节点。
 - 车主可以撤回最近一次有效节点。撤回保留历史事件并标记为已撤回，下一节点重新可用。全部到货已有逐张到货记录时禁止撤回，以免清除已确认到货。
-- 本地全量测试 17/17 通过，`frontend/fulfillment.js` JavaScript 语法检查通过。待执行 D1.2 数据库增量迁移和网页发布后进行手机验收。
+- 本地全量测试 17/17 通过，`frontend/fulfillment.js` JavaScript 语法检查通过。D1.2 PostgreSQL 增量迁移已在 `redundant-crayfish-d5cmyf12f507e` 执行并验证 `active` 列及函数分支，静态托管版本 `cardlink-web-c24-009` 已成功发布到 `/web-c2/`。手机验收入口为 https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-d12 。
