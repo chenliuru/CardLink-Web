@@ -8,3 +8,6 @@
 - 本地测试 67/67 通过；实际 PostgreSQL 组合回滚事务测试通过，返回 C2 auto lock billing, private JPEG, rejection, resubmission and cancellation passed; rollback；验证结构回滚与测试账号未残留。正式增量迁移成功，C2 RPC、权限、私有凭证表、C1 RPC 均验证正常，凭证表为 0 行，测试账号未残留。独立 /web-c2/ 上传 7 个前端文件，线上登录页及 C2 资源版本验证通过。真人双邮箱手机端到端仍待验收。
 
 - 已部署代码提交 ab67bf9705ca54f2d48a8d43338ad06a85b5896e；分支 feature/web-c2-payment-proofs。内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-payment
+
+## 2026-12-21 自动登录修订
+用户希望同一浏览器 30 天免验证码。实际云端登录态策略已为刷新令牌 30 天、访问令牌 2 小时、同时在线设备数 1；未修改云端安全策略。前端使用 SDK 持久化会话并在启动、恢复页面和可见时定期检查有效期，访问令牌过期自动刷新，主动退出/刷新令牌失效才返回验证码登录；不自行保存密钥、邮箱或验证码。网络异常不清除历史登录标记。新增五个会话测试，全量本地测试 72/72 通过。代码已提交 8f9204810ca03375e137581b53b91e29c26909cf；腾讯云托管文件上传未获授权，尚未部署，现网仍为付款凭证版本。待授权上传 frontend/index.html、app.js、auth-flow.js 至 /web-c2/，验证新版以及同浏览器关闭重开、超过两小时后免验证码、主动退出和切换设备。
