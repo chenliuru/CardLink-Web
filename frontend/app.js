@@ -103,9 +103,10 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 async function home(){
- route();const cars=await b2Rpc('list'),groups=partitionCars(cars);
+ route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await c24Rpc('notifications.list',{limit:5});}catch{}
  const known=groups.owners.map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.length?owner.cars.map(groupCard):el('p',{class:'empty'},'暂无车次。')));
- panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner')),button('收款信息',paymentSettingsPage,'quiet')),
+ const notificationBox=notifications.length?el('div',{class:'share-area'},el('h2',{},'消息'),...notifications.map(n=>el('div',{class:'status'},el('span',{},({BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'}[n.kind]||n.kind)),el('small',{},formatTime(n.created_at)),n.read_at?null:button('标记已读',async()=>{await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});await home();},'quiet')))):null;
+ panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),notificationBox,button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner')),button('收款信息',paymentSettingsPage,'quiet')),
  el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
  el('h2',{},'我参与的'),groups.participated.map(groupCard),groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
  el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主发布的所有车次。'),
