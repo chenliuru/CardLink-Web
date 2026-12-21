@@ -35,8 +35,13 @@ test('D1 progress is sequential and ARRIVED bulk-creates per-card arrivals',()=>
 test('D1 frontend exposes owner progress and member arrival views',()=>{
  for(const token of ['打开采购与到货','记录采购进度','标记到货','我的到货','d1Rpc','progress.list','arrival.mark'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.match(app,/fulfillmentEntry\(c\)/);
- assert.match(html,/fulfillment\.js\?v=d1-fix-20261221/);
+ assert.match(html,/fulfillment\.js\?v=d1-2-20261221/);
  assert.match(ui,/记录下一节点/);
  assert.match(ui,/stage\.disabled=true/);
  assert.match(ui,/next_stage/);
+});
+test('D1.2 progress supports controlled skip and latest-node undo',()=>{
+ const sql2=read('backend/cardlink-web-d1-2.sql');
+ for(const token of ['add column if not exists active boolean','progress.skip','progress.undo','只能跳过当前的下一个节点','当前没有可撤回的采购节点'])assert.ok(sql2.includes(token),token);
+ for(const token of ['skipFulfillmentProgress','undoFulfillmentProgress','跳过','撤回最近节点','d1-progress-actions'])assert.ok(ui.includes(token),token);
 });
