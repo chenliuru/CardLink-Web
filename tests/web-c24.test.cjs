@@ -1,0 +1,26 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const sql=read('backend/cardlink-web-c2-4.sql'),ui=read('frontend/billing.js'),app=read('frontend/app.js');
+
+test('C2.4 private payment settings are owner-scoped and image bytes are protected',()=>{
+ for(const token of ['cl_web_payment_settings','payment.save','payment.clear','payment.get','revoke all on table public.%I','grant execute on function public.cl_web_c24'])assert.ok(sql.includes(token),token);
+ assert.match(sql,/owner_uid<>actor then raise exception '无权查看收款信息'/);
+ assert.match(sql,/image_bytes bytea check/);
+});
+test('C2.4 merged payment keeps original bills and enforces same owner pending review',()=>{
+ for(const token of ['cl_web_payment_batches','cl_web_payment_batch_lines','batch.preview','batch.submit','batch.review','PENDING_REVIEW','已有待核款凭证','跨车主账单不能合并','BATCH_PROOF_SUBMITTED','BATCH_PROOF_APPROVED','BATCH_PROOF_REJECTED'])assert.ok(sql.includes(token),token);
+ assert.match(sql,/update public\.cl_web_bills x set status='PENDING_REVIEW'/);
+ assert.match(sql,/update public\.cl_web_bills x set status='PAID'/);
+ for(const token of ['合并付款','batch-bill-choice','batch.submit','batch.review','通过','重新上传凭证'])assert.ok(ui.includes(token),token);
+});
+test('C2.4 extra bill derives participant from an existing owner bill',()=>{
+ assert.match(sql,/sourceBillId/);
+ assert.match(sql,/select x\.car_id,x\.user_uid into car_id,user_uid/);
+ assert.match(sql,/values\(car_id,actor,user_uid,'EXTRA'/);
+ for(const token of ['创建补款','extra.create','sourceBillId'])assert.ok(ui.includes(token),token);
+});
+test('C2.4 frontend exposes owner settings and member payment info without changing login',()=>{
+ for(const token of ['收款信息','paymentSettingsPage','查看收款信息','c24Rpc'])assert.ok(ui.includes(token)||app.includes(token),token);
+ assert.doesNotMatch(app,/cloud\.callFunction/);
+});
