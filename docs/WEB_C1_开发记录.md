@@ -11,5 +11,10 @@
 
 ## 测试与部署
 - node --test tests/*.test.cjs：64/64 通过（原 60 项 B2 + 4 项 C1 本地合同与业务视图测试）。
-- backend/cardlink-web-c1-smoke.sql 为真实 PostgreSQL 事务回滚测试，覆盖未锁车拒绝、分批收款、金额、重复发起、车员/浏览者权限、人工核款、取消与历史、逾期、延期。尚未执行，不能视为通过。
-- 腾讯云控制台登录已失效，暂未执行增量迁移或发布新版。下一步：登录后，将迁移的 BEGIN/COMMIT 与冒烟脚本 BEGIN/ROLLBACK 合成一个只回滚事务执行，解决 SQL 问题后单独提交增量迁移并检查权限；独立 /web-c1/ 目录发布前端全部文件，包括 billing.js；保留 /web-b2/ 回退。两个真实邮箱只用模拟支付数据完成验收。
+- 2026-12-21：将 C1 增量迁移与冒烟脚本合并为单一回滚事务，在实际 CloudBase PostgreSQL SQL 编辑器执行成功，返回 `C1 locked billing, permissions, idempotence, cancellation and extension passed; rollback`。验证迁移回滚、测试资料未残留。
+- 随后单独执行增量迁移并提交，验证 C1 和 B2 RPC 存在、C1 RPC 权限及私有表权限符合预期、账单数为 0、测试资料未残留。未清空旧表或改动已有认领记录。
+- 静态托管独立 /web-c1/ 目录上传全部 7 个前端文件，保留 /web-b2/ 原文件。线上登录页正常加载，资源版本号与 C1 相符。
+- C1 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c1/index.html?v=20261221-c1-billing
+- 已部署代码提交：4447abd8c810c4f907514e631717e764f56dbce6；开发分支 feature/web-c1-billing。
+- **待验收**：两个真实邮箱分别作为车主及车员，在手机上使用模拟数据完成创建/认领/锁车/发起账单/查看金额/人工核款/取消或延期。未验证的真人 UI 场景不得标记已验收。勿实际转账。本阶段不接收真实付款截图。
+- 下一步：C1 人工验收后进入 C2，按 PRD 补齐收款码、私有付款凭证、审核驳回/重新提交、合并付款等；保持后续下单记录、到货、发货、转位与 Excel 导出追踪。
