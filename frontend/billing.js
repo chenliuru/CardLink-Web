@@ -5,6 +5,11 @@ async function billRpc(action,p={}){
  if(r.error)throw Error(r.error.message||'账单服务暂不可用');
  return r.data;
 }
+async function c24Rpc(action,p={}){
+ const r=await db.rpc('cl_web_c24',{p_action:action,p});
+ if(r.error)throw Error(r.error.message||'C2.4 账单服务暂不可用');
+ return r.data;
+}
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
 const billEventNames={ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
@@ -82,16 +87,49 @@ function billCard(b,view,refresh){
   b.instruction?el('p',{class:'description bill-instructions'},'付款说明：'+b.instruction):null,
   b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
   proofBox,
-  owner?el('div',{class:'bill-actions'},pending&&b.status==='PENDING_REVIEW'?button('核款通过',()=>reviewProof('APPROVED'),'primary'):null,pending&&b.status==='PENDING_REVIEW'?button('驳回凭证',()=>reviewProof('REJECTED'),'quiet'):null,billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
-  !owner&&billOpen(b)?button(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',submitProof,'primary'):null,
+  owner?el('div',{class:'bill-actions'},pending&&b.status==='PENDING_REVIEW'?button('核款通过',()=>reviewProof('APPROVED'),'primary'):null,pending&&b.status==='PENDING_REVIEW'?button('驳回凭证',()=>reviewProof('REJECTED'),'quiet'):null,billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,billOpen(b)?button('创建补款',()=>createExtraBill(b,refresh),'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
+  !owner&&billOpen(b)?el('div',{class:'bill-actions'},el('label',{class:'consent'},el('input',{type:'checkbox',class:'batch-bill-choice','data-bill-id':b.id}), '加入合并付款'),button(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',submitProof,'primary'),button('查看收款信息',async()=>{const p=await c24Rpc('payment.get',{billId:b.id});const summary=el('div',{},p.image?el('img',{src:p.image,alt:'车主收款码',class:'bill-proof-image'}):null,el('p',{},p.label||'车主未填写收款方式'),p.note?el('p',{},p.note):null);await askDialog({title:'车主收款信息',message:'仅用于线下转账，请自行核对收款账号。',summary,confirmLabel:'关闭'});},'quiet')):null,
   !owner&&b.status==='PENDING_REVIEW'?el('p',{class:'bill-meta'},'已提交付款凭证，等待车主核款。'):null,
   events.length?el('details',{class:'bill-events'},el('summary',{},'处理记录'),...events.map(e=>el('div',{},el('strong',{},billEventNames[e.type]||e.type),el('small',{},formatTime(e.at)),e.data?.note?el('p',{},e.data.note):e.data?.reason?el('p',{},e.data.reason):null))):null,
   button('查看车次',()=>detail(b.car_id),'quiet'));
+}
+async function paymentSettingsPage(){
+ const current=await c24Rpc('payment.get',{ownerUid:me.uid});
+ const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如：微信转账 备注卡Link'});
+ const note=textArea('payment-note',current.note||'',1000);
+ const file=el('input',{id:'payment-image',type:'file',accept:'image/jpeg,image/png,image/webp'});
+ const preview=el('div',{class:'image-preview'},current.image?el('img',{src:current.image,alt:'当前收款码',class:'bill-proof-image'}):null);
+ file.addEventListener('change',async()=>{if(!file.files?.[0])return;preview.textContent='正在处理图片…';const image=await imageData(file.files[0],1200);preview.replaceChildren(el('img',{src:image,alt:'待保存收款码',class:'bill-proof-image'}));preview.dataset.image=image;});
+ panel(button('‹ 我的车次',home,'quiet'),el('h1',{},'收款信息'),el('p',{},'收款信息仅展示给你车次中的参与者。请勿上传银行卡密码等敏感信息。'),...field('收款方式标签',label),...field('补充说明',note),...field('收款码图片（JPEG）',file),preview,button('保存收款信息',async()=>{const image=preview.dataset.image||current.image||'';await c24Rpc('payment.save',{label:label.value,note:note.value,image,commandId:crypto.randomUUID()});tell('收款信息已保存。');await paymentSettingsPage();},'primary'),button('清除收款信息',async()=>{if(!await askDialog({title:'清除收款信息',message:'参与者将无法继续查看你的收款码。',confirmLabel:'确认清除',danger:true}))return;await c24Rpc('payment.clear',{commandId:crypto.randomUUID()});await paymentSettingsPage();},'quiet'));
+}
+async function submitBatch(list,refresh){
+ const ids=[...root.querySelectorAll('.batch-bill-choice:checked')].map(x=>x.dataset.billId);
+ if(ids.length<2)throw Error('请至少选择两笔同一车主的未付款账单');
+ const preview=await c24Rpc('batch.preview',{billIds:ids});
+ const file=el('input',{id:'batch-proof-file',type:'file',accept:'image/jpeg,image/png,image/webp'});
+ const answer=await askDialog({title:'合并付款',message:'同一车主的多笔账单可合并提交一张付款凭证。',summary:el('div',{},el('p',{},'合计：'+cash(preview.total_cents)),el('label',{for:file.id},'选择付款截图'),file),confirmLabel:'提交合并凭证'});
+ if(!answer)return;if(!file.files?.[0])throw Error('请选择付款截图');
+ const image=await imageData(file.files[0],1600);await c24Rpc('batch.submit',{billIds:ids,image,submittedCents:preview.total_cents,commandId:crypto.randomUUID()});await refresh();tell('合并付款凭证已提交。');
+}
+async function reviewBatch(batch,refresh,decision){
+ const value=await c24Rpc('batch.get',{batchId:batch.id});
+ const image=el('img',{src:value.image,alt:'合并付款凭证',class:'bill-proof-image'});
+ const note=await askDialog({title:decision==='APPROVED'?'通过合并付款':'驳回合并付款',message:batch.user_name+' · '+cash(batch.submitted_cents),summary:image,reasonLabel:decision==='REJECTED'?'驳回原因':'核款说明',confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
+ if(note===null)return;
+ await c24Rpc('batch.review',{batchId:batch.id,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()});await refresh();tell(decision==='APPROVED'?'合并付款已核款通过。':'已驳回合并付款，车员可重新提交。');
+}
+async function createExtraBill(source,refresh){
+ const amount=input('extra-amount', '', 'number',{min:0.01,step:'0.01'}),title=input('extra-title','补款','text',{maxlength:120}),due=input('extra-due',dateInput(Date.now()+7*86400000),'datetime-local'),instruction=textArea('extra-instruction','',1000);
+ const ok=await askDialog({title:'创建补款',message:'将向该账单对应的参与者新增一笔补款账单。',summary:el('div',{},...field('补款金额（元）',amount),...field('补款标题',title),...field('付款截止',due),...field('付款说明',instruction)),confirmLabel:'创建补款'});
+ if(ok===null)return;const cents=Math.round(Number(amount.value)*100);if(!Number.isInteger(cents)||cents<=0)throw Error('请输入有效补款金额');
+ const dt=new Date(due.value+':00+08:00');if(!Number.isFinite(+dt)||+dt<=Date.now())throw Error('付款截止时间必须晚于当前时间');
+ await c24Rpc('extra.create',{sourceBillId:source.id,amountCents:cents,title:title.value,instruction:instruction.value,dueAt:dt.toISOString(),commandId:crypto.randomUUID()});await refresh();tell('补款账单已创建。');
 }
 async function billsPage(view='member',carId=null){
  const payload={view,...(carId?{carId}:{} )};
  const list=await billRpc('bills.list',payload);
  const refresh=()=>billsPage(view,carId);
+ const batches=view==='owner'&&!carId?await c24Rpc('batch.list'):[];
  const search=input('bill-search','','search',{placeholder:'搜索车次、昵称、账单编号、成员'});
  const filter=select('bill-filter',[['ALL','全部状态'],...Object.entries(billStatus).map(([k,v])=>[k,v]),['OVERDUE','逾期'],['PRIVATE','待私下处理']],'ALL');
  const holder=el('div',{class:'bill-list'}),render=()=>{
@@ -103,10 +141,11 @@ async function billsPage(view='member',carId=null){
   holder.replaceChildren(...(shown.length?shown.map(b=>billCard(b,view,refresh)):[el('p',{class:'empty'},'暂无符合条件的账单。')]));
  };
  search.addEventListener('input',render);filter.addEventListener('change',render);
+ const batchBox=batches.length?el('div',{class:'bill-list'},el('h2',{},'合并付款待核款'),...batches.map(x=>el('article',{class:'bill-card'},el('div',{class:'car-line'},el('strong',{},x.user_name+' · '+cash(x.submitted_cents)),el('span',{class:'tag'},x.status)),el('p',{class:'bill-meta'},(x.bills||[]).map(y=>y.title+' '+cash(y.amount_cents)).join('、')),x.status==='PENDING_REVIEW'?el('div',{class:'bill-actions'},button('通过',()=>reviewBatch(x,refresh,'APPROVED'),'primary'),button('驳回',()=>reviewBatch(x,refresh,'REJECTED'),'quiet')):null))):null;
  panel(button(carId?'‹ 返回车次':'‹ 我的车次',carId?()=>detail(carId):home,'quiet'),
   el('div',{class:'car-line'},el('h1',{},view==='owner'?'核款工作台':'我的账单'),button('刷新',refresh,'quiet')),
   el('p',{},'仅记录车主确认结果，不提供线上支付或自动退款。'),
-  billSummary(list,view),el('div',{class:'bill-filter'},search,filter),holder);
+  billSummary(list,view),view==='member'&&!carId?button('合并付款',()=>submitBatch(list,refresh),'primary'):null,batchBox,el('div',{class:'bill-filter'},search,filter),holder);
  render();
 }
 function billingCarControls(c,byMember){
