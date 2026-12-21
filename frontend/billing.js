@@ -97,6 +97,14 @@ function billCard(b,view,refresh){
   events.length?el('details',{class:'bill-events'},el('summary',{},'处理记录'),...events.map(e=>el('div',{},el('strong',{},billEventNames[e.type]||e.type),el('small',{},formatTime(e.at)),e.data?.note?el('p',{},e.data.note):e.data?.reason?el('p',{},e.data.reason):null))):null,
   button('查看车次',()=>detail(b.car_id),'quiet'));
 }
+async function viewOwnerPaymentForCar(car){
+ const bills=await billRpc('bills.list',{view:'member',carId:car.id});
+ const bill=bills.find(item=>item.owner_uid);
+ if(!bill)throw Error('该车次尚未生成账单，暂时没有可查看的收款信息');
+ const p=await c24Rpc('payment.get',{billId:bill.id});
+ const summary=el('div',{},p.image?el('img',{src:p.image,alt:'车主收款码',class:'bill-proof-image'}):null,el('p',{},p.label||'车主尚未填写收款方式'),p.note?el('p',{},p.note):null);
+ await askDialog({title:'车主收款信息',message:'仅用于线下转账，请自行核对收款账号。',summary,confirmLabel:'关闭'});
+}
 async function paymentSettingsPage(){
  const current=await c24Rpc('payment.get',{ownerUid:me.uid});
  const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如：微信转账 备注卡Link'});
@@ -166,5 +174,5 @@ async function billsPage(view='member',carId=null){
  render();
 }
 function billingCarControls(c,byMember){
- return c.is_owner?el('div',{class:'share-area bill-car-controls'},el('h2',{},'车主收款与账单'),el('p',{},'先在这里设置收款信息，参与者可从其账单中的“查看车主收款信息”入口查看。锁车时自动生成卡款账单。'),button('设置 / 查看收款信息',paymentSettingsPage,'primary'),button('查看车次账单',()=>billsPage('owner',c.id),'quiet')):el('div',{class:'share-area'},button('我的车次账单',()=>billsPage('member',c.id),'quiet'));
+ return c.is_owner?el('div',{class:'share-area bill-car-controls'},el('h2',{},'车主账单'),el('p',{},'收款信息入口已放在车次顶部的“车主收款信息”区域。'),button('查看车次账单',()=>billsPage('owner',c.id),'quiet')):el('div',{class:'share-area'},button('我的车次账单',()=>billsPage('member',c.id),'quiet'));
 }
