@@ -54,3 +54,11 @@ test('D1.3 undo removes generated arrivals for both partial and all arrival node
  assert.match(sql3,/source_event_id=coalesce\(public\.cl_web_arrivals\.source_event_id,excluded\.source_event_id\)/);
  assert.match(ui,/此前节点和手动登记记录不受影响/);
 });
+
+
+test('D1.4 requires a private order screenshot and lets participants view it',()=>{
+ const sql3=read('backend/cardlink-web-d1-3.sql');
+ for(const token of ['cl_web_fulfillment_proofs','orderproof.get','已下单必须上传 JPEG 下单截图','image_bytes','order_proof'])assert.ok(sql3.includes(token),token);
+ for(const token of ['d1-order-proof-file','orderProof','查看下单截图','删除采购完成节点'])assert.ok(ui.includes(token),token);
+ assert.match(sql3,/无权查看下单截图/);
+});
