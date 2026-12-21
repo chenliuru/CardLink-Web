@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const sql=read('backend/cardlink-web-c2-4.sql'),ui=read('frontend/billing.js'),app=read('frontend/app.js');
 
 test('C2.4 private payment settings are owner-scoped and image bytes are protected',()=>{
- for(const token of ['cl_web_payment_settings','payment.save','payment.clear','payment.get','revoke all on table public.%I','grant execute on function public.cl_web_c24'])assert.ok(sql.includes(token),token);
+ for(const token of ['cl_web_payment_settings','cl_web_notifications','payment.save','payment.clear','payment.get','notifications.list','notifications.read','revoke all on table public.%I','grant execute on function public.cl_web_c24'])assert.ok(sql.includes(token),token);
  assert.match(sql,/owner_uid<>actor then raise exception '无权查看收款信息'/);
  assert.match(sql,/image_bytes bytea check/);
 });
@@ -21,6 +21,6 @@ test('C2.4 extra bill derives participant from an existing owner bill',()=>{
  for(const token of ['创建补款','extra.create','sourceBillId'])assert.ok(ui.includes(token),token);
 });
 test('C2.4 frontend exposes owner settings and member payment info without changing login',()=>{
- for(const token of ['收款信息','paymentSettingsPage','查看收款信息','c24Rpc'])assert.ok(ui.includes(token)||app.includes(token),token);
+ for(const token of ['收款信息','paymentSettingsPage','查看收款信息','c24Rpc','notifications.list','notifications.read'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.doesNotMatch(app,/cloud\.callFunction/);
 });
