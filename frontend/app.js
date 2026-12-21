@@ -5,6 +5,7 @@ function el(tag,props={},...children){const n=document.createElement(tag);for(co
 function button(label,fn,cls=''){return el('button',{type:'button',class:cls,onClick:()=>run(fn)},label);}
 function field(label,input){return [el('label',{for:input.id},label),input];}
 function panel(...items){clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));}
+function setPageMode(mode){document.body.classList.toggle('auth-screen',mode==='auth');document.body.classList.toggle('app-screen',mode!=='auth');}
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
 // Application dialogs never expose the hosting domain as a browser prompt.
@@ -35,6 +36,7 @@ function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='�
  });
 }
 function login(){
+ setPageMode('auth');
  me=null;activeSessionUser=null;logout.hidden=true;const email=el('input',{id:'email',type:'email',autocomplete:'email',placeholder:'name@example.com',maxlength:150}),otp=el('input',{id:'otp',type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,placeholder:'6 位验证码'}),consent=el('input',{type:'checkbox',id:'consent'});
  const send=button('获取验证码',async()=>{await flow.send(email.value,consent.checked);updateSend();tell('验证码已提交发送，请检查收件箱及垃圾邮件。');});
  const updateSend=()=>{const sec=flow.remaining();send.disabled=sec>0;send.textContent=sec?sec+' 秒后重发':'获取验证码';};
@@ -103,6 +105,7 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 async function home(){
+ setPageMode('app');
  route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await c24Rpc('notifications.list',{limit:5});}catch{}
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
@@ -133,6 +136,7 @@ async function imageData(file,maxEdge=1000){
 // Only pricing fields are carried into a new car using a price template.
 function pricingTemplate(c){return {artist:c.artist,price_mode:c.price_mode,members:c.members.map(m=>c.price_mode==='rate'?{name:m.name,rate_units:m.rate_units}:{name:m.name,price_cents:m.price_cents}),total_cents:c.price_mode==='manual'?c.members.reduce((sum,m)=>sum+m.price_cents,0):null};}
 function createForm(copy=null,pricing=null){
+ setPageMode('app');
  const title=input('title',copy?copy.title+'（复制）':'','text',{maxlength:60}), artist=input('artist',copy?.artist||'','text',{maxlength:60}), desc=textArea('desc',copy?.description||''), total=input('total',copy?(copy.total_cents/100).toFixed(2):'','text',{inputmode:'decimal',placeholder:'例如 180.00'}), count=input('count',copy?.set_count||1,'number',{min:1,max:100}), cutoff=input('cutoff',dateInput(),'datetime-local'), days=input('days',copy?.storage_days||30,'number',{min:1,max:365});
  const mode=select('mode',[['rate','倍率调价'],['manual','手动价格']],copy?.price_mode), seat=select('seat',[['squeeze','多带可挤'],['queue','先到先得']],copy?.seat_rule), returns=select('return',[['no_return','上车不退'],['before_formed','成车前可退']],copy?.return_rule), storage=select('storage',[['separate','每张卡单独计算'],['latest','按剩余小卡最后到货时间计算']],copy?.storage_mode);
  const faceInput=input('face','','file',{accept:'image/jpeg,image/png,image/webp'}), faceView=el('div',{class:'face-preview'}), rows=el('div',{class:'members-editor'}), preview=el('div',{class:'price-preview'});let face=copy?.face||null,loadingImage=false;
@@ -211,6 +215,7 @@ function shareControl(link){
 function setLabel(s){if(s.state==='locked'&&s.accept_vacancies)return '已锁车 · 空位开放';return ({open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'})[s.state]||s.state;}
 function seatVacancy(s){return s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位';}
 async function detail(id,byMember=false){
+ setPageMode('app');
  const c=await b2Rpc('detail',{id});route(id);const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
