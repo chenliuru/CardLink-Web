@@ -60,7 +60,7 @@ begin
     if stage_rank=0 then next_stages:=array['ORDERED'];
     elsif current_stage='IN_TRANSIT' then next_stages:=array['PARTIAL_ARRIVED','ARRIVED'];
     elsif current_stage='PARTIAL_ARRIVED' then next_stages:=array['ARRIVED'];
-    elsif current_stage='ARRIVED' then next_stages:=array['CLOSED'];
+    elsif current_stage='ARRIVED' then next_stages:=array[]::text[];
     else next_stages:=array[]::text[]; end if;
     expected_stage:=next_stages[1];
     return jsonb_build_object(
