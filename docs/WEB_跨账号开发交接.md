@@ -71,3 +71,9 @@ B/C：车主下单记录上传、收款码/支付凭证与仅付款核审、合�
 
 ## 2026-12-21 C2.4.2 账单资源缓存修订
 上一版发布遗漏了前端资源版本递增，导致客户端可能继续复用旧 `billing.js`。已更新入口资源参数并发布静态服务 `cardlink-web-c24-003`，状态成功。线上已验证入口引用 `billing.js?v=c2-billnav-20261221`。功能提交 `d0fe3f3a32527825d7c801ba02bdf01bdc0dfb89`。
+
+
+## 2026-12-21 C2.4.3 最新交接状态
+- 当前分支 `feature/web-c2-payment-proofs` 已完成车次详情顶部收款信息入口。车主入口为“设置 / 查看收款信息”，参与者入口为“查看车主收款信息”。
+- “我的车主”列表过滤已取消整车，取消记录和账单仍保留。
+- 本地测试 7/7 通过，CloudBase 静态托管版本 `cardlink-web-c24-005` 已部署到 `/web-c2`。验收链接：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c241
