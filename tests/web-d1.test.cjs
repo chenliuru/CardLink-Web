@@ -23,7 +23,9 @@ test('D1 corrective migration adds the missing business-key index and keeps the 
  const fix=read('backend/cardlink-web-d1-fix.sql');
  assert.match(fix,/delete from public\.cl_web_arrivals a[\s\S]*using public\.cl_web_arrivals b/);
  assert.match(fix,/create unique index if not exists cl_web_arrivals_claim_member_uidx/);
- assert.match(fix,/on conflict\(claim_id,member_name\) do update/);
+ assert.match(fix,/cl_web_arrivals_claim_member_key/);
+ assert.match(fix,/Backfill cards for cars that reached ARRIVED/);
+ assert.match(fix,/on conflict on constraint cl_web_arrivals_claim_member_key do update/);
 });
 test('D1 progress is sequential and ARRIVED bulk-creates per-card arrivals',()=>{
  const fix=read('backend/cardlink-web-d1-fix.sql');
