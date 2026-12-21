@@ -32,3 +32,14 @@ config.js 使用旧版公开 anon Publishable Key（非服务端 key），只负
 C2 变更见 [WEB_C2_开发记录](docs/WEB_C2_开发记录.md)。当前先实现锁车自动账单及单账单凭证核款。C1 已部署地址保留。
 
 C2 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-payment。实际云端回滚测试和正式增量迁移成功，未残留测试资料。
+
+
+## D1.3 最新状态（2026-12-22）
+
+- D1.3 已完成可选部分到货、逐张到货自动登记和采购节点撤回联动。运输中可直接选择“部分到货”或“全部到货”；部分到货一次选择本批到货的套位和成员，系统自动生成逐张到货记录；撤回部分到货节点时会同步删除该节点生成的到货记录，历史数据不受影响。
+- 已执行增量数据库迁移，未重建环境、未清空表、未修改现有账号和业务数据。数据库函数已验证包含 next_stages、部分到货选择校验和 source_event_id 撤回联动。
+- 本地自动化测试 17/17 通过，frontend/fulfillment.js 语法检查通过。
+- 最新内测网页已发布到独立路径，避免覆盖旧版：
+  https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2-d13/index.html?v=20261222-d13-2
+- 当前网页入口为 GitHub 分支 feature/web-c2-payment-proofs 的公开仓库部署。旧的 /web-c2/ 地址仍保留。
+- 若某个浏览器账号突然显示“暂时无法连接”，先退出登录并重新打开最新链接。新版已增加无法恢复登录态时清除失效本地会话的处理，避免一个账号的过期刷新令牌阻塞重新登录。
