@@ -170,7 +170,7 @@ test('followed car access and invite sharing stay server authorized',()=>{
  assert.doesNotMatch(sql,/h\.created_at<=c\.created_at/);
  assert.ok(sql.includes("'invite',car.invite"));
  assert.ok(sql.includes("where c.invite=(p->>'invite')::uuid"));
- assert.ok(app.includes("const share=c.invite?CardLinkCars.inviteLink"));
+ assert.ok(app.includes("const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink"));
  assert.ok(app.includes("button('分享车次',shareCar"));
 });
 

@@ -6,7 +6,7 @@ create table if not exists public.cl_web_cars (
  owner_uid text not null references public.cl_profiles(uid),
  request_id uuid not null,
  title text not null, artist text not null, description text not null,
- set_count int not null check(set_count between 1 and 100),
+ set_count int not null check(set_count between 0 and 100),
  total_cents int not null check(total_cents between 1 and 10000000),
  members jsonb not null, price_mode text not null check(price_mode in ('rate','manual')),
  seat_rule text not null check(seat_rule in ('queue','squeeze')),

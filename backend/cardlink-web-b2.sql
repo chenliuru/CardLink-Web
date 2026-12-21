@@ -130,6 +130,8 @@ declare
   reduce_target int;
   reduce_count int;
   reduce_ids jsonb;
+  reduce_all boolean;
+  reducible_count int;
   expand_count int;
   max_set_no int;
 begin
@@ -209,7 +211,7 @@ begin
   end if;
   member_count:=jsonb_array_length(car.members);
   revision_now:=car.revision;
-  if now()>=car.cutoff and p_action in ('claims.preview','claims.confirm') then raise exception 'CAR_CLOSED'; end if;
+  if (car.set_count=0 or now()>=car.cutoff) and p_action in ('claims.preview','claims.confirm') then raise exception 'CAR_CLOSED'; end if;
 
   if p_action in ('claims.preview','claims.confirm') then
     q:=p->'quantities';
@@ -342,7 +344,7 @@ begin
       if cached->>'car_id' is distinct from car.id::text or cached->>'added_count' is distinct from p->>'addCount' then raise exception 'INVALID_REQUEST'; end if;
       return cached;
     end if;
-    if clock_timestamp()>=car.cutoff then raise exception 'CAR_CLOSED'; end if;
+    if car.set_count=0 or clock_timestamp()>=car.cutoff then raise exception 'CAR_CLOSED'; end if;
     if coalesce(p->>'addCount','') !~ '^[1-9][0-9]{0,2}$' then raise exception 'INVALID_EXPAND'; end if;
     expand_count:=(p->>'addCount')::int;
     if car.set_count+expand_count>100 then raise exception 'INVALID_EXPAND'; end if;
@@ -361,35 +363,64 @@ begin
     if cached is not null then return cached; end if;
     reason:=btrim(coalesce(p->>'reason',''));
     if reason='' then raise exception 'REDUCE_REASON_REQUIRED'; end if;
+    if car.set_count=0 then raise exception 'CAR_CLOSED'; end if;
+    if p ? 'revision' and (p->>'revision')::bigint is distinct from car.revision then raise exception '车次状态已变化，请刷新后重新确认'; end if;
+    select count(*) into reducible_count from public.cl_web_sets s
+      where s.car_id=car.id and (s.state in ('open','formed','locked') or
+        (s.state='partial_cancelled' and exists(select 1 from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=s.set_no and cl.status='ACTIVE')));
+    reduce_all:=false;
     if p ? 'setIds' then
       reduce_ids:=p->'setIds';
       if jsonb_typeof(reduce_ids) is distinct from 'array' or jsonb_array_length(reduce_ids)=0 then raise exception 'INVALID_REDUCE'; end if;
       reduce_count:=jsonb_array_length(reduce_ids);
-      if reduce_count>=car.set_count then raise exception 'REDUCE_TOO_MANY'; end if;
+      if (select count(distinct value) from jsonb_array_elements_text(reduce_ids))<>reduce_count then raise exception 'INVALID_REDUCE_SET'; end if;
+      if reduce_count>reducible_count or reduce_count>car.set_count then raise exception 'REDUCE_TOO_MANY'; end if;
+      -- Explicit selection of every remaining active set also closes the car.
+      reduce_all:=reduce_count=reducible_count;
+      if reduce_all and exists(select 1 from jsonb_array_elements_text(reduce_ids) q(v)
+        where not exists(select 1 from public.cl_web_sets s where s.car_id=car.id and s.set_no=q.v::int and
+          (s.state in ('open','formed','locked') or (s.state='partial_cancelled' and exists(select 1 from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=s.set_no and cl.status='ACTIVE'))))) then
+        raise exception 'INVALID_REDUCE_SET';
+      end if;
+      if not reduce_all and reduce_count>=car.set_count then raise exception 'REDUCE_TOO_MANY'; end if;
     else
       reduce_target:=(p->>'targetCount')::int;
-      if reduce_target is null or reduce_target<1 or reduce_target>=car.set_count then raise exception 'INVALID_TARGET_COUNT'; end if;
+      if reduce_target is null or reduce_target<0 or reduce_target>=car.set_count then raise exception 'INVALID_TARGET_COUNT'; end if;
+      reduce_all:=reduce_target=0;
       reduce_count:=car.set_count-reduce_target;
-      select coalesce(jsonb_agg(x.set_no order by x.priority,x.formed_at desc nulls last,x.set_no desc),'[]'::jsonb) into reduce_ids
-      from (select s.set_no,case when s.state='open' then 0 else 1 end as priority,s.formed_at
-            from public.cl_web_sets s where s.car_id=car.id and s.state in ('open','formed','locked')) x
-      where true;
-      if jsonb_array_length(reduce_ids)>reduce_count then
-        reduce_ids:=(select jsonb_agg(value) from jsonb_array_elements(reduce_ids) with ordinality q(value,ord) where ord<=reduce_count);
+      if not reduce_all then
+        select coalesce(jsonb_agg(x.set_no order by x.priority,x.formed_at desc nulls last,x.set_no desc),'[]'::jsonb) into reduce_ids
+        from (select s.set_no,case when s.state='open' then 0 else 1 end as priority,s.formed_at
+          from public.cl_web_sets s where s.car_id=car.id and (s.state in ('open','formed','locked') or
+            (s.state='partial_cancelled' and exists(select 1 from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=s.set_no and cl.status='ACTIVE')))) x;
+        if jsonb_array_length(reduce_ids)>reduce_count then
+          reduce_ids:=(select jsonb_agg(value) from jsonb_array_elements(reduce_ids) with ordinality q(value,ord) where ord<=reduce_count);
+        end if;
       end if;
     end if;
-    if jsonb_array_length(reduce_ids)<>reduce_count then raise exception 'REDUCE_NOT_ENOUGH_ACTIVE_SETS'; end if;
+    if reduce_all then
+      if (p->>'revision')::bigint is distinct from car.revision then raise exception '车次状态已变化，请刷新后重新确认'; end if;
+      -- Include historical partial-cancel sets (even after cutoff); never delete rows.
+      select coalesce(jsonb_agg(s.set_no order by s.set_no),'[]'::jsonb) into reduce_ids
+      from public.cl_web_sets s where s.car_id=car.id and s.state<>'cancelled';
+      reduce_count:=car.set_count;
+    elsif jsonb_array_length(reduce_ids)<>reduce_count then raise exception 'REDUCE_NOT_ENOUGH_ACTIVE_SETS'; end if;
     for chosen_set in select (value)::int from jsonb_array_elements_text(reduce_ids) loop
       select state into chosen_state from public.cl_web_sets s0 where s0.car_id=car.id and s0.set_no=chosen_set for update;
-      if chosen_state is null or chosen_state not in ('open','formed','locked') then raise exception 'INVALID_REDUCE_SET'; end if;
+      if chosen_state is null or chosen_state not in ('open','formed','locked','partial_cancelled') then raise exception 'INVALID_REDUCE_SET'; end if;
+      if not reduce_all and chosen_state='partial_cancelled' and not exists(select 1 from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=chosen_set and cl.status='ACTIVE') then raise exception 'INVALID_REDUCE_SET'; end if;
       insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload)
         select car.id,cl.id,'SET_REDUCED',actor,jsonb_build_object('set_no',chosen_set,'reason',reason)
         from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=chosen_set and cl.status='ACTIVE';
       update public.cl_web_claims cl0 set status='CANCELLED',cancelled_at=now(),cancel_reason=reason
         where cl0.car_id=car.id and cl0.set_no=chosen_set and cl0.status='ACTIVE';
-      update public.cl_web_sets s0 set state=case when chosen_state='open' then 'cancelled' else 'partial_cancelled' end where s0.car_id=car.id and s0.set_no=chosen_set;
+      update public.cl_web_sets s0 set state='cancelled' where s0.car_id=car.id and s0.set_no=chosen_set;
     end loop;
     reduce_target:=car.set_count-reduce_count;
+    if reduce_all then
+      insert into public.cl_web_claim_events(car_id,event_type,actor_uid,payload)
+        values(car.id,'CAR_CANCELLED',actor,jsonb_build_object('reason',reason,'previous_set_count',car.set_count));
+    end if;
     update public.cl_web_cars set set_count=reduce_target,revision=revision+1 where id=car.id;
     group_result:=jsonb_build_object('ok',true,'revision',revision_now+1,'set_ids',reduce_ids,'target_count',reduce_target);
     insert into public.cl_web_b2_commands(command_id,actor_uid,action,response) values(cmd_id,actor,p_action,group_result);
