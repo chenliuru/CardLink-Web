@@ -40,8 +40,17 @@ create table if not exists public.cl_web_c24_commands (
   created_at timestamptz not null default now(),
   primary key(actor_uid,command_id)
 );
+create table if not exists public.cl_web_notifications (
+  id uuid primary key default gen_random_uuid(),
+  recipient_uid text not null references public.cl_profiles(uid),
+  kind text not null,
+  payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  read_at timestamptz
+);
+create index if not exists cl_web_notifications_recipient_idx on public.cl_web_notifications(recipient_uid,created_at desc);
 do $$ declare tab text; begin
-  foreach tab in array array['cl_web_payment_settings','cl_web_payment_batches','cl_web_payment_batch_lines','cl_web_c24_commands'] loop
+  foreach tab in array array['cl_web_payment_settings','cl_web_payment_batches','cl_web_payment_batch_lines','cl_web_c24_commands','cl_web_notifications'] loop
     execute format('alter table public.%I enable row level security',tab);
     execute format('revoke all on table public.%I from public,anon,authenticated',tab);
   end loop;
@@ -53,7 +62,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare
   actor text:=auth.uid()::text;
   cmd uuid; cached jsonb; cached_action text;
-  owner_uid text; user_uid text; bill_id uuid; batch_id uuid; car_id uuid;
+  owner_uid text; user_uid text; bill_id uuid; batch_id uuid; car_id uuid; notification_id uuid;
   label text; note text; encoded text; image_bytes bytea; due_at timestamptz;
   amount bigint; total bigint; submitted bigint; decision text; title text; instruction text;
   bill_ids uuid[]; bill_count int; line_count int; bill_status text; expected bigint;
@@ -79,7 +88,7 @@ begin
       'image',case when image_bytes is null then null else 'data:image/jpeg;base64,'||replace(encode(image_bytes,'base64'),chr(10),'') end);
   end if;
 
-  if p_action in ('payment.save','payment.clear','extra.create','batch.submit','batch.review') then
+  if p_action in ('payment.save','payment.clear','extra.create','batch.submit','batch.review','notifications.read') then
     cmd:=(p->>'commandId')::uuid; if cmd is null then raise exception '缺少操作编号';end if;
     perform pg_advisory_xact_lock(hashtextextended('cl-web-c24:'||actor||':'||cmd::text,0));
     select x.response,x.action into cached,cached_action from public.cl_web_c24_commands x where x.actor_uid=actor and x.command_id=cmd;
@@ -111,6 +120,7 @@ begin
     insert into public.cl_web_bills(car_id,owner_uid,user_uid,kind,title,original_cents,active_cents,status,due_at,instruction)
       values(car_id,actor,user_uid,'EXTRA',title,amount,amount,'UNPAID',due_at,instruction) returning id into bill_id;
     insert into public.cl_web_bill_events(bill_id,actor_uid,event_type,data) values(bill_id,actor,'EXTRA_ISSUED',jsonb_build_object('amount_cents',amount,'title',title));
+    insert into public.cl_web_notifications(recipient_uid,kind,payload) values(user_uid,'EXTRA_BILL_CREATED',jsonb_build_object('bill_id',bill_id,'title',title,'amount_cents',amount));
     result:=jsonb_build_object('ok',true,'bill_id',bill_id,'amount_cents',amount);
   elsif p_action='batch.preview' then
     if jsonb_typeof(p->'billIds') is distinct from 'array' then raise exception '请选择账单';end if;
@@ -139,6 +149,7 @@ begin
     insert into public.cl_web_payment_batch_lines(batch_id,bill_id,amount_cents) select batch_id,x.id,x.active_cents from public.cl_web_bills x where x.id=any(bill_ids);
     update public.cl_web_bills x set status='PENDING_REVIEW',updated_at=now() where x.id=any(bill_ids);
     insert into public.cl_web_bill_events(bill_id,actor_uid,event_type,data) select x.id,actor,'BATCH_PROOF_SUBMITTED',jsonb_build_object('batch_id',batch_id,'submitted_cents',submitted) from public.cl_web_bills x where x.id=any(bill_ids);
+    insert into public.cl_web_notifications(recipient_uid,kind,payload) values(owner_uid,'BATCH_PROOF_SUBMITTED',jsonb_build_object('batch_id',batch_id,'bill_count',cardinality(bill_ids),'submitted_cents',submitted));
     result:=jsonb_build_object('ok',true,'batch_id',batch_id,'total_cents',total,'submitted_cents',submitted);
   elsif p_action='batch.list' then
     owner_uid:=actor;
@@ -162,7 +173,14 @@ begin
       update public.cl_web_bills x set status=case when x.active_cents=0 then 'NO_PAYMENT' else 'REJECTED' end,updated_at=now() from public.cl_web_payment_batch_lines l where l.batch_id=batch_id and x.id=l.bill_id;
     end if;
     insert into public.cl_web_bill_events(bill_id,actor_uid,event_type,data) select l.bill_id,actor,case when decision='APPROVED' then 'BATCH_PROOF_APPROVED' else 'BATCH_PROOF_REJECTED' end,jsonb_build_object('batch_id',batch_id,'note',note,'submitted_cents',submitted) from public.cl_web_payment_batch_lines l where l.batch_id=batch_id;
+    insert into public.cl_web_notifications(recipient_uid,kind,payload) values(user_uid,case when decision='APPROVED' then 'BATCH_PROOF_APPROVED' else 'BATCH_PROOF_REJECTED' end,jsonb_build_object('batch_id',batch_id,'note',note));
     result:=jsonb_build_object('ok',true,'batch_id',batch_id,'decision',decision);
+  elsif p_action='notifications.list' then
+    return coalesce((select jsonb_agg(jsonb_build_object('id',z.id,'kind',z.kind,'payload',z.payload,'created_at',z.created_at,'read_at',z.read_at) order by z.created_at desc,z.id desc) from (select n.id,n.kind,n.payload,n.created_at,n.read_at from public.cl_web_notifications n where n.recipient_uid=actor order by n.created_at desc,n.id desc limit least(greatest(coalesce((p->>'limit')::int,20),1),50)) z),'[]'::jsonb);
+  elsif p_action='notifications.read' then
+    notification_id:=(p->>'notificationId')::uuid;
+    update public.cl_web_notifications set read_at=coalesce(read_at,now()) where id=notification_id and recipient_uid=actor;
+    result:=jsonb_build_object('ok',true,'notification_id',notification_id);
   else raise exception '此阶段未开放该操作';
   end if;
   if cmd is not null then insert into public.cl_web_c24_commands(actor_uid,command_id,action,response) values(actor,cmd,p_action,result);end if;
