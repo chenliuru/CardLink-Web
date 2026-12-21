@@ -24,15 +24,30 @@ function d1ClaimRows(data,owner){
  }
  return rows;
 }
-async function addFulfillmentProgress(carId,nextStage){
- if(!nextStage){tell('采购进度已完成。');return;}
- const stage=select('d1-stage',[[nextStage,d1StageNames[nextStage]]],nextStage);
- stage.disabled=true;
+async function addFulfillmentProgress(carId,nextStages,rows=[]){
+ const stages=Array.isArray(nextStages)?nextStages.filter(Boolean):[nextStages].filter(Boolean);
+ if(!stages.length){tell('采购进度已完成。');return;}
+ const stage=select('d1-stage',stages.map(x=>[x,d1StageNames[x]]),stages[0]);
  const note=textArea('d1-progress-note','',500);
- const result=await askDialog({title:'记录采购进度',message:'进度必须按“已下单 → 运输中 → 部分到货 → 全部到货 → 采购完成”的顺序记录。当前只能记录下一节点。选择“全部到货”会自动同步逐张到货登记。',summary:el('div',{},...field('下一节点',stage),...field('进度说明（可选）',note)),confirmLabel:'保存进度'});
+ const candidates=(rows||[]).filter(row=>!row.arrival);
+ const selection=el('div',{class:'d1-partial-selection'});
+ const renderSelection=()=>{
+  selection.replaceChildren();
+  if(stage.value!=='PARTIAL_ARRIVED')return;
+  if(!candidates.length){selection.append(el('p',{class:'empty'},'当前没有可选择的未到货套位。'));return;}
+  selection.append(el('p',{},'请选择本次已经到货的套位，保存后会同步登记到货。'));
+  for(const row of candidates){
+   const key=d1ArrivalKey(row.claim.claim_id,row.member);
+   selection.append(el('label',{class:'consent d1-partial-choice-row'},el('input',{type:'checkbox',class:'d1-partial-choice','data-claim-id':row.claim.claim_id,'data-member-name':row.member,value:key}),`第${row.claim.set_no}套 · ${row.member} · ${row.claim.user_name||'参与者'}`));
+  }
+ };
+ stage.addEventListener('change',renderSelection);renderSelection();
+ const result=await askDialog({title:'记录采购进度',message:'已下单后先进入运输中。运输中可选择“部分到货”并一次勾选已到货套位，也可以直接选择“全部到货”。',summary:el('div',{},...field('下一节点',stage),selection,...field('进度说明（可选）',note)),confirmLabel:'保存进度'});
  if(result===null)return;
- await d1Rpc('progress.add',{carId,stage:stage.value,note:note.value.trim(),commandId:crypto.randomUUID()});
- tell(nextStage==='ARRIVED'?'已记录全部到货，逐张到货已同步。':'采购进度已记录。');
+ const arrivals=stage.value==='PARTIAL_ARRIVED'?[...selection.querySelectorAll('.d1-partial-choice:checked')].map(x=>({claimId:x.dataset.claimId,memberName:x.dataset.memberName})):[];
+ if(stage.value==='PARTIAL_ARRIVED'&&!arrivals.length){tell('请至少选择一张已到货小卡。');return;}
+ await d1Rpc('progress.add',{carId,stage:stage.value,note:note.value.trim(),arrivals,commandId:crypto.randomUUID()});
+ tell(stage.value==='ARRIVED'?'已记录全部到货，逐张到货已同步。':stage.value==='PARTIAL_ARRIVED'?'已记录部分到货，所选套位已同步登记。':'采购进度已记录。');
  await fulfillmentPage(carId);
 }
 async function skipFulfillmentProgress(carId,nextStage){
@@ -47,7 +62,7 @@ async function skipFulfillmentProgress(carId,nextStage){
  await fulfillmentPage(carId);
 }
 async function undoFulfillmentProgress(carId,currentStage){
- const result=await askDialog({title:'撤回最近节点',message:'只会撤回最近一次有效采购节点，已撤回节点可重新记录。全部到货后若已有逐张到货记录，不能直接撤回。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:'确认撤回'});
+ const result=await askDialog({title:'撤回最近节点',message:'只会撤回最近一次有效采购节点。撤回部分到货时，本次节点登记的到货套位也会一起撤回；全部到货后若已有到货记录，不能直接撤回。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:'确认撤回'});
  if(result===null)return;
  await d1Rpc('progress.undo',{carId,commandId:crypto.randomUUID()});
  tell('已撤回最近一次采购节点。');
@@ -72,8 +87,9 @@ async function fulfillmentPage(carId){
   return el('div',{class:'d1-arrival-row'},el('div',{},el('strong',{},'第'+row.claim.set_no+'套 · '+row.member),el('small',{},row.claim.user_name||'参与者'),arrival?el('p',{class:'bill-meta'},'到货 '+formatTime(arrival.arrived_at)+' · '+d1FormatDue(arrival.storage_due_at)):el('p',{class:'bill-meta'},'尚未登记到货')),owner&&!arrival?button('标记到货',()=>markArrival(carId,row),'quiet'):arrival?el('span',{class:'tag'},arrival.status==='SHIPPED'?'已发货':'已入仓'):null);
  })):el('p',{class:'empty'},'当前没有可登记的有效认领卡片。');
  const summary=el('div',{class:'d1-summary'},el('div',{},el('small',{},'已到货'),el('strong',{},rows.filter(x=>x.arrival).length+' / '+rows.length)),el('div',{},el('small',{},'待到货'),el('strong',{},rows.filter(x=>!x.arrival).length+' 张')));
- const nextIndex=d1StageOrder.indexOf(data.next_stage),skipTarget=nextIndex>=0?d1StageOrder[nextIndex+1]:null;
- const progressAction=owner?el('div',{class:'d1-progress-actions'},data.next_stage?button('＋ 记录下一节点（'+d1StageNames[data.next_stage]+'）',()=>addFulfillmentProgress(carId,data.next_stage),'primary'):el('p',{class:'empty'},'采购进度已完成。'),data.next_stage&&skipTarget?button('跳过'+d1StageNames[data.next_stage],()=>skipFulfillmentProgress(carId,data.next_stage),'quiet'):null,data.current_stage?button('撤回最近节点',()=>undoFulfillmentProgress(carId,data.current_stage),'quiet'):null):null;
+ const nextStages=Array.isArray(data.next_stages)&&data.next_stages.length?data.next_stages:(data.next_stage?[data.next_stage]:[]);
+ const canSkipPartial=data.current_stage==='IN_TRANSIT'&&nextStages.includes('PARTIAL_ARRIVED')&&nextStages.includes('ARRIVED');
+ const progressAction=owner?el('div',{class:'d1-progress-actions'},nextStages.length?button(nextStages.length>1?'＋ 记录采购进度（可选部分到货）':'＋ 记录下一节点（'+d1StageNames[nextStages[0]]+'）',()=>addFulfillmentProgress(carId,nextStages,rows),'primary'):el('p',{class:'empty'},'采购进度已完成。'),canSkipPartial?button('直接记录全部到货',()=>addFulfillmentProgress(carId,['ARRIVED'],rows),'quiet'):null,data.current_stage?button('撤回最近节点',()=>undoFulfillmentProgress(carId,data.current_stage),'quiet'):null):null;
  panel(button('‹ 返回车次',()=>detail(carId),'quiet'),el('h1',{},'采购与到货'),el('p',{},c.title+' · 车主：'+c.owner_name),summary,owner?el('div',{class:'share-area'},el('h2',{},'采购进度'),timeline,progressAction):el('div',{class:'share-area'},el('h2',{},'采购进度'),timeline),el('div',{class:'share-area'},el('h2',{},owner?'逐张到货登记':'我的到货'),el('p',{},owner?'按套位和成员登记到货，记录会同步到对应车员。':'车主登记到货后，这里会显示到货时间和囤货期限。'),arrivalList));
 }
 function fulfillmentEntry(c){
