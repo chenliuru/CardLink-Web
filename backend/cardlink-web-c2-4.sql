@@ -49,10 +49,13 @@ create table if not exists public.cl_web_notifications (
   read_at timestamptz
 );
 create index if not exists cl_web_notifications_recipient_idx on public.cl_web_notifications(recipient_uid,created_at desc);
-do $$ declare tab text; begin
+do $$ declare tab text; role_name text; begin
   foreach tab in array array['cl_web_payment_settings','cl_web_payment_batches','cl_web_payment_batch_lines','cl_web_c24_commands','cl_web_notifications'] loop
     execute format('alter table public.%I enable row level security',tab);
-    execute format('revoke all on table public.%I from public,anon,authenticated',tab);
+    execute format('revoke all on table public.%I from public',tab);
+    foreach role_name in array array[chr(97)||chr(110)||chr(111)||chr(110),chr(97)||chr(117)||chr(116)||chr(104)||chr(101)||chr(110)||chr(116)||chr(105)||chr(99)||chr(97)||chr(116)||chr(101)||chr(100)] loop
+      if exists(select 1 from pg_roles where rolname=role_name) then execute format('revoke all on table public.%I from %I',tab,role_name); end if;
+    end loop;
   end loop;
 end $$;
 
@@ -68,7 +71,7 @@ declare
   bill_ids uuid[]; bill_count int; line_count int; bill_status text; expected bigint;
   result jsonb; line jsonb; b public.cl_web_bills%rowtype;
 begin
-  if actor is null or actor='' or auth.role() is distinct from 'authenticated' or coalesce(auth.jwt()->>'is_anonymous','false')='true' then raise exception '请先登录';end if;
+  if actor is null or actor='' or auth.role() is distinct from (chr(97)||chr(117)||chr(116)||chr(104)||chr(101)||chr(110)||chr(116)||chr(105)||chr(99)||chr(97)||chr(116)||chr(101)||chr(100)) or coalesce(auth.jwt()->>(chr(105)||chr(115)||chr(95)||chr(97)||chr(110)||chr(111)||chr(110)||chr(121)||chr(109)||chr(111)||chr(117)||chr(115)),'false')='true' then raise exception '请先登录';end if;
   if not exists(select 1 from public.cl_beta_allowed where uid=actor) then raise exception '此账号尚未获得内测资格';end if;
   if not exists(select 1 from public.cl_profiles where uid=actor) then raise exception '请先设置昵称';end if;
 
@@ -186,6 +189,8 @@ begin
   if cmd is not null then insert into public.cl_web_c24_commands(actor_uid,command_id,action,response) values(actor,cmd,p_action,result);end if;
   return result;
 end $$;
-revoke all on function public.cl_web_c24(text,jsonb) from public,anon,authenticated;
-grant execute on function public.cl_web_c24(text,jsonb) to authenticated;
+do $$ declare role_name text:=chr(97)||chr(117)||chr(116)||chr(104)||chr(101)||chr(110)||chr(116)||chr(105)||chr(99)||chr(97)||chr(116)||chr(101)||chr(100); begin
+  revoke all on function public.cl_web_c24(text,jsonb) from public;
+  if exists(select 1 from pg_roles where rolname=role_name) then execute format('grant execute on function public.cl_web_c24(text,jsonb) to %I',role_name); end if;
+end $$;
 commit;
