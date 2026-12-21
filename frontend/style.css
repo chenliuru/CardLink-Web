@@ -180,4 +180,5 @@ footer{max-width:680px;color:#8a8498;margin-top:30px}
 .d1-arrivals{display:grid;gap:9px;margin-top:12px}
 .d1-arrival-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
 .d1-arrival-row>div{min-width:0;display:grid;gap:3px}.d1-arrival-row strong{overflow-wrap:anywhere}.d1-arrival-row small,.d1-arrival-row p{color:var(--muted);margin:0}
+.d1-progress-actions{display:grid;gap:8px;margin-top:10px}.d1-progress-actions button{margin-top:0}.d1-progress-actions .primary{margin-top:0}
 @media(max-width:560px){.d1-summary{gap:8px}.d1-arrival-row{align-items:flex-start;flex-direction:column}.d1-arrival-row button{width:100%}}
