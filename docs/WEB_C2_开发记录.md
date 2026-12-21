@@ -46,3 +46,10 @@
 - 前端账单修订已发布为静态托管版本 `cardlink-web-c24-002`，服务状态为“成功”，部署路径 `/web-c2`。
 - 代码提交：`1bd2d08e3d4f1f9650080c3cfd30575088cc250a`。真实双账号手机验收仍需执行。
 - 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c24-billnav
+
+
+## 2026-12-21 C2.4.2 缓存版本修订与复核
+- 发现上一版静态服务虽已上传新 `billing.js`，但 `index.html` 仍引用旧的固定脚本参数，部分浏览器继续加载旧账单脚本，表现为统计卡片不可点击、待核款账单不显示收款信息。
+- 已为 `style.css`、`auth-flow.js`、`billing.js`、`app.js` 更新资源版本参数为 `c2-billnav-20261221`。本地 6/6 测试及语法检查通过。
+- 提交 `d0fe3f3a32527825d7c801ba02bdf01bdc0dfb89` 已发布为静态托管版本 `cardlink-web-c24-003`，状态成功。线上页面已确认加载 `billing.js?v=c2-billnav-20261221`。
+- 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c242
