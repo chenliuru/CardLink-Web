@@ -5,6 +5,11 @@ begin;
 alter table public.cl_web_fulfillment_events
   add column if not exists active boolean not null default true;
 
+alter table public.cl_web_arrivals
+  add column if not exists source_event_id uuid references public.cl_web_fulfillment_events(id);
+create index if not exists cl_web_arrivals_source_event_idx
+  on public.cl_web_arrivals(source_event_id);
+
 create or replace function public.cl_web_d1(p_action text,p jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 #variable_conflict use_variable
@@ -14,7 +19,8 @@ declare
   car_id uuid; claim_id uuid; member_name text; owner_uid text; user_uid text;
   stage text; note text; arrival_time timestamptz; due timestamptz; days int;
   current_stage text; expected_stage text; stage_rank int;
-  target_stage text; target_rank int; latest_event_id uuid;
+  target_stage text; target_rank int; latest_event_id uuid; event_id uuid;
+  next_stages text[]; selected jsonb; selected_item jsonb;
   stage_order text[]:=array['ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED'];
   car public.cl_web_cars%rowtype; claim public.cl_web_claims%rowtype;
 begin
@@ -35,12 +41,18 @@ begin
      where e.car_id=car_id and coalesce(e.active,true)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
-    expected_stage:=case when stage_rank<array_length(stage_order,1) then stage_order[stage_rank+1] else null end;
+    if stage_rank=0 then next_stages:=array['ORDERED'];
+    elsif current_stage='IN_TRANSIT' then next_stages:=array['PARTIAL_ARRIVED','ARRIVED'];
+    elsif current_stage='PARTIAL_ARRIVED' then next_stages:=array['ARRIVED'];
+    elsif current_stage='ARRIVED' then next_stages:=array['CLOSED'];
+    else next_stages:=array[]::text[]; end if;
+    expected_stage:=next_stages[1];
     return jsonb_build_object(
       'car_id',car_id,
       'is_owner',car.owner_uid=actor,
       'current_stage',current_stage,
       'next_stage',expected_stage,
+      'next_stages',to_jsonb(next_stages),
       'events',coalesce((select jsonb_agg(jsonb_build_object(
         'id',e.id,'stage',e.stage,'note',e.note,'active',coalesce(e.active,true),'created_at',e.created_at
       ) order by e.created_at asc,e.id asc) from public.cl_web_fulfillment_events e where e.car_id=car_id),'[]'::jsonb),
@@ -79,7 +91,7 @@ begin
   if not found then raise exception '仅车主可以修改履约信息'; end if;
 
   if p_action='progress.add' then
-    stage:=p->>'stage'; note:=btrim(coalesce(p->>'note',''));
+    stage:=p->>'stage'; note:=btrim(coalesce(p->>'note','')); selected:=coalesce(p->'arrivals','[]'::jsonb);
     if stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED')
        or char_length(note)>500 then raise exception '履约进度参数无效'; end if;
     select e.stage into current_stage
@@ -87,22 +99,38 @@ begin
      where e.car_id=car_id and coalesce(e.active,true)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
-    expected_stage:=case when stage_rank<array_length(stage_order,1) then stage_order[stage_rank+1] else null end;
-    if expected_stage is null then raise exception '采购进度已完成'; end if;
-    if stage<>expected_stage then raise exception '采购进度必须按顺序记录，下一节点为 %',expected_stage; end if;
+    if stage_rank=0 and stage<>'ORDERED' then raise exception '采购进度必须从已下单开始'; end if;
+    if current_stage='CLOSED' then raise exception '采购进度已完成'; end if;
+    if current_stage='ORDERED' and stage<>'IN_TRANSIT' then raise exception '下一节点为运输中'; end if;
+    if current_stage='IN_TRANSIT' and stage not in ('PARTIAL_ARRIVED','ARRIVED') then raise exception '下一节点可选择部分到货或全部到货'; end if;
+    if current_stage='PARTIAL_ARRIVED' and stage<>'ARRIVED' then raise exception '部分到货后下一节点为全部到货'; end if;
+    if current_stage='ARRIVED' and stage<>'CLOSED' then raise exception '全部到货后下一节点为采购完成'; end if;
+    if stage='PARTIAL_ARRIVED' then
+      if jsonb_typeof(selected)<>'array' or jsonb_array_length(selected)<1 then raise exception '部分到货至少选择一张已到货小卡'; end if;
+      for selected_item in select value from jsonb_array_elements(selected) loop
+        if not exists(select 1 from public.cl_web_claims cl
+          where cl.id=(selected_item->>'claimId')::uuid and cl.car_id=car_id and cl.status='ACTIVE'
+            and cl.member_ids ? btrim(selected_item->>'memberName')) then
+          raise exception '部分到货选择的套位不存在';
+        end if;
+      end loop;
+    end if;
     arrival_time:=coalesce((p->>'arrivedAt')::timestamptz,now());
     if arrival_time>now()+interval '1 minute' then raise exception '进度时间不能晚于当前时间'; end if;
     insert into public.cl_web_fulfillment_events(car_id,owner_uid,stage,note,created_at)
-      values(car_id,actor,stage,note,arrival_time) returning id,created_at into claim_id,arrival_time;
-    if stage='ARRIVED' then
+      values(car_id,actor,stage,note,arrival_time) returning id,created_at into event_id,arrival_time;
+    if stage in ('PARTIAL_ARRIVED','ARRIVED') then
       days:=greatest(1,least(coalesce(car.storage_days,30),365));
       for claim in select cl.* from public.cl_web_claims cl where cl.car_id=car_id and cl.status='ACTIVE' loop
         user_uid:=claim.user_uid;
         for member_name in select jsonb_array_elements_text(claim.member_ids) loop
-          due:=arrival_time+days*interval '1 day';
-          insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
-            values(car_id,claim.id,actor,user_uid,member_name,arrival_time,due)
-            on conflict on constraint cl_web_arrivals_claim_member_key do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE';
+          if stage='ARRIVED' or exists(select 1 from jsonb_array_elements(selected) x
+             where x->>'claimId'=claim.id::text and btrim(x->>'memberName')=member_name) then
+            due:=arrival_time+days*interval '1 day';
+            insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at,source_event_id)
+              values(car_id,claim.id,actor,user_uid,member_name,arrival_time,due,event_id)
+              on conflict on constraint cl_web_arrivals_claim_member_key do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE',source_event_id=excluded.source_event_id;
+          end if;
         end loop;
       end loop;
       if car.storage_mode='latest' then
@@ -110,7 +138,7 @@ begin
          where a.car_id=car_id and a.status='IN_STORAGE';
       end if;
     end if;
-    result:=jsonb_build_object('ok',true,'id',claim_id,'stage',stage,'created_at',arrival_time,'bulk_arrival',stage='ARRIVED');
+    result:=jsonb_build_object('ok',true,'id',event_id,'stage',stage,'created_at',arrival_time,'selected_count',case when jsonb_typeof(selected)='array' then jsonb_array_length(selected) else 0 end,'bulk_arrival',stage in ('PARTIAL_ARRIVED','ARRIVED'));
   elsif p_action='progress.skip' then
     target_stage:=p->>'stage'; note:=btrim(coalesce(p->>'note',''));
     if target_stage not in ('ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED')
@@ -121,12 +149,22 @@ begin
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
     target_rank:=array_position(stage_order,target_stage);
-    if target_rank<>stage_rank+2 then raise exception '只能跳过当前的下一个节点'; end if;
+    if current_stage<>'IN_TRANSIT' or target_stage<>'ARRIVED' or target_rank<>stage_rank+2 then raise exception '只能跳过运输中的部分到货节点'; end if;
     arrival_time:=now();
     insert into public.cl_web_fulfillment_events(car_id,owner_uid,stage,note,created_at)
       values(car_id,actor,target_stage,'跳过“'||stage_order[stage_rank+1]||'”：'||note,arrival_time)
-      returning id,created_at into claim_id,arrival_time;
-    result:=jsonb_build_object('ok',true,'id',claim_id,'stage',target_stage,'skipped_stage',stage_order[stage_rank+1],'created_at',arrival_time);
+      returning id,created_at into event_id,arrival_time;
+    days:=greatest(1,least(coalesce(car.storage_days,30),365));
+    for claim in select cl.* from public.cl_web_claims cl where cl.car_id=car_id and cl.status='ACTIVE' loop
+      user_uid:=claim.user_uid;
+      for member_name in select jsonb_array_elements_text(claim.member_ids) loop
+        due:=arrival_time+days*interval '1 day';
+        insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at,source_event_id)
+          values(car_id,claim.id,actor,user_uid,member_name,arrival_time,due,event_id)
+          on conflict on constraint cl_web_arrivals_claim_member_key do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE',source_event_id=excluded.source_event_id;
+      end loop;
+    end loop;
+    result:=jsonb_build_object('ok',true,'id',event_id,'stage',target_stage,'skipped_stage',stage_order[stage_rank+1],'created_at',arrival_time,'bulk_arrival',true);
   elsif p_action='progress.undo' then
     select e.id,e.stage into latest_event_id,stage
       from public.cl_web_fulfillment_events e
@@ -135,6 +173,9 @@ begin
     if latest_event_id is null then raise exception '当前没有可撤回的采购节点'; end if;
     if stage='ARRIVED' and exists(select 1 from public.cl_web_arrivals a where a.car_id=car_id) then
       raise exception '全部到货后已有到货记录，不能直接撤回';
+    end if;
+    if stage='PARTIAL_ARRIVED' then
+      delete from public.cl_web_arrivals where source_event_id=latest_event_id;
     end if;
     update public.cl_web_fulfillment_events
        set active=false,note=case when coalesce(note,'')='' then '已撤回' else note||'（已撤回）' end
@@ -147,7 +188,7 @@ begin
       from public.cl_web_fulfillment_events e
      where e.car_id=car_id and coalesce(e.active,true)
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
-    if coalesce(array_position(stage_order,current_stage),0)<array_position(stage_order,'PARTIAL_ARRIVED') then raise exception '请先记录部分到货，再逐张登记'; end if;
+    if coalesce(array_position(stage_order,current_stage),0)<array_position(stage_order,'PARTIAL_ARRIVED') then raise exception '请先记录部分到货，再登记到货'; end if;
     select cl.* into claim from public.cl_web_claims cl
       where cl.id=claim_id and cl.car_id=car_id and cl.status='ACTIVE' for update;
     if not found or not (claim.member_ids ? member_name) then raise exception '认领成员不存在'; end if;
