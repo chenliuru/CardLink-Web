@@ -1,0 +1,57 @@
+'use strict';
+
+const d1StageNames={ORDERED:'已下单',IN_TRANSIT:'运输中',PARTIAL_ARRIVED:'部分到货',ARRIVED:'全部到货',CLOSED:'采购完成'};
+async function d1Rpc(action,p={}){
+ const r=await db.rpc('cl_web_d1',{p_action:action,p});
+ if(r.error){const e=r.error;throw Error([e.message,e.details,e.hint].filter(Boolean).join(' · ')||'履约服务暂不可用');}
+ return r.data;
+}
+function d1ArrivalKey(claimId,member){return claimId+'|'+member;}
+function d1FormatDue(value){
+ const time=Date.parse(value),now=Date.now();
+ if(!Number.isFinite(time))return '期限待计算';
+ const label=formatTime(value);return time<now?'已到期 · '+label:'囤货至 '+label;
+}
+function d1ClaimRows(data,owner){
+ const arrivals=new Map((data.arrivals||[]).map(x=>[d1ArrivalKey(x.claim_id,x.member_name),x]));
+ const rows=[];
+ for(const claim of data.claims||[]){
+  for(const member of claim.member_ids||[]){
+   const arrival=arrivals.get(d1ArrivalKey(claim.claim_id,member));
+   rows.push({claim,member,arrival});
+  }
+ }
+ return rows;
+}
+async function addFulfillmentProgress(carId){
+ const stage=select('d1-stage',Object.entries(d1StageNames).map(([v,t])=>[v,t]),'ORDERED');
+ const note=textArea('d1-progress-note','',500);
+ const result=await askDialog({title:'记录采购进度',message:'只记录车主看到的履约节点，不会自动改变认领、账单或付款状态。',summary:el('div',{},...field('进度节点',stage),...field('进度说明（可选）',note)),confirmLabel:'保存进度'});
+ if(result===null)return;
+ await d1Rpc('progress.add',{carId,stage:stage.value,note:note.value.trim(),commandId:crypto.randomUUID()});
+ tell('采购进度已记录。');
+ await fulfillmentPage(carId);
+}
+async function markArrival(carId,row){
+ const result=await askDialog({title:'确认小卡到货',message:'记录后会进入对应车员的囤货清单，并按车次囤货规则计算期限。',summary:el('div',{},'第'+row.claim.set_no+'套 · '+row.member+' · '+row.claim.user_name),confirmLabel:'确认到货'});
+ if(result===null)return;
+ await d1Rpc('arrival.mark',{carId,claimId:row.claim.claim_id,memberName:row.member,commandId:crypto.randomUUID()});
+ tell('已记录到货。');
+ await fulfillmentPage(carId);
+}
+async function fulfillmentPage(carId){
+ setPageMode('app');
+ const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
+ const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
+ const timeline=(data.events||[]).length?el('div',{class:'d1-timeline'},...(data.events||[]).map(e=>el('div',{class:'d1-timeline-item'},el('span',{class:'tag'},d1StageNames[e.stage]||e.stage),el('small',{},formatTime(e.created_at)),e.note?el('p',{},e.note):null))):el('p',{class:'empty'},'还没有采购进度记录。');
+ const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{
+  const arrival=row.arrival;
+  return el('div',{class:'d1-arrival-row'},el('div',{},el('strong',{},'第'+row.claim.set_no+'套 · '+row.member),el('small',{},row.claim.user_name||'参与者'),arrival?el('p',{class:'bill-meta'},'到货 '+formatTime(arrival.arrived_at)+' · '+d1FormatDue(arrival.storage_due_at)):el('p',{class:'bill-meta'},'尚未登记到货')),owner&&!arrival?button('标记到货',()=>markArrival(carId,row),'quiet'):arrival?el('span',{class:'tag'},arrival.status==='SHIPPED'?'已发货':'已入仓'):null);
+ })):el('p',{class:'empty'},'当前没有可登记的有效认领卡片。');
+ const summary=el('div',{class:'d1-summary'},el('div',{},el('small',{},'已到货'),el('strong',{},rows.filter(x=>x.arrival).length+' / '+rows.length)),el('div',{},el('small',{},'待到货'),el('strong',{},rows.filter(x=>!x.arrival).length+' 张')));
+ panel(button('‹ 返回车次',()=>detail(carId),'quiet'),el('h1',{},'采购与到货'),el('p',{},c.title+' · 车主：'+c.owner_name),summary,owner?el('div',{class:'share-area'},el('h2',{},'采购进度'),timeline,button('＋ 记录采购进度',()=>addFulfillmentProgress(carId),'primary')):el('div',{class:'share-area'},el('h2',{},'采购进度'),timeline),el('div',{class:'share-area'},el('h2',{},owner?'逐张到货登记':'我的到货'),el('p',{},owner?'按套位和成员登记到货，记录会同步到对应车员。':'车主登记到货后，这里会显示到货时间和囤货期限。'),arrivalList));
+}
+function fulfillmentEntry(c){
+ if(!c||Number(c.set_count)===0)return null;
+ return el('div',{class:'share-area d1-entry'},el('h2',{},'采购与到货'),el('p',{},c.is_owner?'记录采购进度并登记每张小卡到货。':'查看车次采购进度和你已到货的小卡。'),button('打开采购与到货',()=>fulfillmentPage(c.id),'quiet'));
+}
