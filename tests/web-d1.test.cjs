@@ -42,6 +42,6 @@ test('D1 frontend exposes owner progress and member arrival views',()=>{
 });
 test('D1.2 progress supports controlled skip and latest-node undo',()=>{
  const sql2=read('backend/cardlink-web-d1-2.sql');
- for(const token of ['add column if not exists active boolean','progress.skip','progress.undo','只能跳过当前的下一个节点','当前没有可撤回的采购节点'])assert.ok(sql2.includes(token),token);
+ for(const token of ['add column if not exists active boolean','progress.skip','progress.undo','只能跳过当前的下一个节点','当前没有可撤回的采购节点','coalesce(note,\'\')'])assert.ok(sql2.includes(token),token);
  for(const token of ['skipFulfillmentProgress','undoFulfillmentProgress','跳过','撤回最近节点','d1-progress-actions'])assert.ok(ui.includes(token),token);
 });
