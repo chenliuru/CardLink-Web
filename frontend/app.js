@@ -105,10 +105,13 @@ function partitionCars(cars){
 async function home(){
  route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await c24Rpc('notifications.list',{limit:5});}catch{}
  const known=groups.owners.map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.length?owner.cars.map(groupCard):el('p',{class:'empty'},'暂无车次。')));
+ const participatedOwners=new Map();
+ groups.participated.forEach(car=>{const key=car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
+ const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
  const notificationBox=notifications.length?el('div',{class:'share-area'},el('h2',{},'消息'),...notifications.map(n=>el('div',{class:'status'},el('span',{},({BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'}[n.kind]||n.kind)),el('small',{},formatTime(n.created_at)),n.read_at?null:button('标记已读',async()=>{await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});await home();},'quiet')))):null;
- panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),notificationBox,button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner')),button('收款信息',paymentSettingsPage,'quiet')),
+ panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),notificationBox,button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner')),groups.mine.length?button('设置收款信息',paymentSettingsPage,'quiet'):null),
  el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
- el('h2',{},'我参与的'),groups.participated.map(groupCard),groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
+ el('h2',{},'我参与的'),participatedGroups,groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
  el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主发布的所有车次。'),
  groups.invited.length?el('div',{},el('h2',{},'受邀待认领'),groups.invited.map(groupCard)):null,
  button('重新读取个人资料',start,'quiet'));
