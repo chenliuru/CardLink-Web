@@ -43,3 +43,9 @@ C2 内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbase
   https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2-d13/index.html?v=20261222-d13-2
 - 当前网页入口为 GitHub 分支 feature/web-c2-payment-proofs 的公开仓库部署。旧的 /web-c2/ 地址仍保留。
 - 若某个浏览器账号突然显示“暂时无法连接”，先退出登录并重新打开最新链接。新版已增加无法恢复登录态时清除失效本地会话的处理，避免一个账号的过期刷新令牌阻塞重新登录。
+
+
+## D1.3.1 撤回修订（待发布）
+
+- 已修复全部到货节点无法撤回的问题。撤回会删除对应节点自动生成的到货记录，保留此前节点和手动登记记录。
+- 后端脚本和前端提示已提交到 `feature/web-c2-payment-proofs`。正式生效前需要执行数据库函数增量迁移并发布网页。
