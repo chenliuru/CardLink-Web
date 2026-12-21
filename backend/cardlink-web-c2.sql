@@ -22,6 +22,51 @@ alter table public.cl_web_payment_proofs enable row level security;
 alter table public.cl_web_c2_commands enable row level security;
 revoke all on table public.cl_web_payment_proofs, public.cl_web_c2_commands from public,anon,authenticated;
 
+-- Internal helper: runs inside B2 confirmation transaction; no client grants.
+create or replace function public.cl_web_c2_bill_late(p_car uuid,p_user text,p_results jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare c public.cl_web_cars%rowtype; g record; bid uuid; issued int:=0; line_count int:=0;
+begin
+ select x.* into c from public.cl_web_cars x where x.id=p_car for update;
+ if not found or c.cutoff<=now() or c.set_count=0 then raise exception 'CAR_CLOSED';end if;
+ for g in
+  with picked as (
+    select distinct (r->>'claim_id')::uuid claim_id,m.value member_name
+    from jsonb_array_elements(p_results) r
+    cross join lateral jsonb_array_elements_text(r->'member_ids') m(value)
+    where r->>'auto_locked'='true'
+  )
+  select s.late_pay_seconds seconds,s.late_pay_instruction instruction,
+    count(*) n,sum(e.amount_cents) amount,
+    jsonb_agg(jsonb_build_object('claim_id',e.claim_id,'set_no',e.set_no,'member',e.member_name,'amount_cents',e.amount_cents)) lines
+  from public.cl_web_c1_eligible(p_car,null) e join picked q on q.claim_id=e.claim_id and q.member_name=e.member_name
+  join public.cl_web_sets s on s.car_id=p_car and s.set_no=e.set_no
+  where e.user_uid=p_user and s.state='locked' and s.accept_vacancies
+  group by s.late_pay_seconds,s.late_pay_instruction
+ loop
+  if g.seconds is null or g.seconds<1 then raise exception '锁车付款期限配置缺失';end if;
+  insert into public.cl_web_bills(car_id,owner_uid,user_uid,title,original_cents,active_cents,status,due_at,instruction)
+   values(p_car,c.owner_uid,p_user,'卡款',g.amount,g.amount,case when g.amount=0 then 'NO_PAYMENT' else 'UNPAID' end,
+    now()+g.seconds*interval '1 second',g.instruction) returning id into bid;
+  insert into public.cl_web_bill_lines(bill_id,claim_id,set_no,member_name,amount_cents)
+   select bid,(v->>'claim_id')::uuid,(v->>'set_no')::int,v->>'member',(v->>'amount_cents')::bigint from jsonb_array_elements(g.lines) q(v);
+  insert into public.cl_web_bill_events(bill_id,actor_uid,event_type,data)
+   values(bid,p_user,'ISSUED',jsonb_build_object('amount_cents',g.amount,'automatic_late_claim',true));
+  issued:=issued+1;line_count:=line_count+g.n;
+ end loop;
+ -- If any promised late card failed to get a ledger line, roll back the whole claim.
+ if exists(
+   select 1 from jsonb_array_elements(p_results) r cross join lateral jsonb_array_elements_text(r->'member_ids') m(value)
+   where r->>'auto_locked'='true' and not exists(select 1 from public.cl_web_bill_lines l where l.claim_id=(r->>'claim_id')::uuid and l.member_name=m.value)
+ ) then raise exception '锁车空位账单生成失败';end if;
+ update public.cl_web_sets s set accept_vacancies=false,formed_at=coalesce(s.formed_at,now())
+  where s.car_id=p_car and s.state='locked' and s.accept_vacancies
+   and (select count(distinct m.value) from public.cl_web_claims cl cross join lateral jsonb_array_elements_text(cl.member_ids) m(value)
+    where cl.car_id=p_car and cl.set_no=s.set_no and cl.status='ACTIVE')=jsonb_array_length(c.members);
+ return jsonb_build_object('issued',issued,'count',line_count);
+end $$;
+revoke all on function public.cl_web_c2_bill_late(uuid,text,jsonb) from public,anon,authenticated;
+
 create or replace function public.cl_web_c2(p_action text,p jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare
@@ -29,6 +74,7 @@ declare
  cid uuid; bid uuid; pid uuid; c public.cl_web_cars%rowtype; b public.cl_web_bills%rowtype;
  proof public.cl_web_payment_proofs%rowtype; due timestamptz; instructions text; note text; decision text;
  encoded text; img bytea; expected bigint; state_next text; locked_result jsonb; issued jsonb; active_count int;
+ selected_sets int[]; chosen_set int; chosen public.cl_web_sets%rowtype; keep_open boolean; occupied int; pay_seconds bigint;
 begin
  if actor is null or actor='' or auth.role() is distinct from 'authenticated' or coalesce(auth.jwt()->>'is_anonymous','false')='true' then raise exception '请先登录';end if;
  if not exists(select 1 from public.cl_beta_allowed a where a.uid=actor) then raise exception '此账号尚未获得内测资格';end if;
@@ -64,11 +110,39 @@ begin
   due:=coalesce((p->>'dueAt')::timestamptz,now()+interval '7 days');
   instructions:=coalesce(btrim(p->>'instruction'),'');
   if due<=now() or char_length(instructions)>1000 then raise exception '付款截止时间或说明无效';end if;
-  -- Distinct underlying command ID generated inside the same transaction. C2 command receipt returns the original result on retry.
-  locked_result:=public.cl_web_b2('sets.lock',p||jsonb_build_object('commandId',gen_random_uuid()));
-  select x.* into c from public.cl_web_cars x where x.id=cid;
-  issued:=public.cl_web_c1('bills.issue',jsonb_build_object('carId',cid,'setIds',p->'setIds',
-   'dueAt',due,'instruction',instructions,'revision',c.revision,'commandId',gen_random_uuid()));
+  if c.set_count=0 then raise exception '车次已取消';end if;
+  if p ? 'revision' and (p->>'revision')::bigint is distinct from c.revision then raise exception '车次状态已变化，请刷新后重新确认';end if;
+  keep_open:=coalesce((p->>'keepOpen')::boolean,false);
+  if keep_open and c.cutoff<=now() then raise exception '车次已截车，不能开放空位';end if;
+  if jsonb_typeof(p->'setIds') is distinct from 'array' then raise exception '请选择要锁车的套数';end if;
+  select array_agg(distinct v::int order by v::int) into selected_sets from jsonb_array_elements_text(p->'setIds') q(v);
+  if coalesce(cardinality(selected_sets),0) not between 1 and 100 or cardinality(selected_sets)<>jsonb_array_length(p->'setIds') then raise exception '锁车套数无效';end if;
+  pay_seconds:=greatest(1,ceil(extract(epoch from due-now()))::bigint);
+  foreach chosen_set in array selected_sets loop
+   select x.* into chosen from public.cl_web_sets x where x.car_id=cid and x.set_no=chosen_set for update;
+   if not found then raise exception '所选套位不存在';end if;
+   if chosen.state='locked' and chosen.accept_vacancies and not keep_open then
+    update public.cl_web_sets x set accept_vacancies=false where x.car_id=cid and x.set_no=chosen_set;
+    continue;
+   end if;
+   if chosen.locked_at is not null or chosen.state not in ('open','formed','partial_cancelled') then raise exception '所选套位已锁车或已取消';end if;
+   if chosen.state='open' and c.cutoff<=now() then raise exception '此未成车套已截车，不能锁车';end if;
+   select count(distinct m.value) into occupied from public.cl_web_claims cl cross join lateral jsonb_array_elements_text(cl.member_ids) m(value)
+    where cl.car_id=cid and cl.set_no=chosen_set and cl.status='ACTIVE';
+   if chosen.state='partial_cancelled' and occupied=0 then raise exception '所选套位已取消';end if;
+   -- A partially cancelled set remains sealed; only untouched empty slots may be opened.
+   update public.cl_web_sets x set state=case when chosen.state='partial_cancelled' then 'partial_cancelled' else 'locked' end,
+    locked_at=now(),accept_vacancies=keep_open and chosen.state='open' and occupied<jsonb_array_length(c.members),
+    late_pay_seconds=pay_seconds,late_pay_instruction=instructions
+    where x.car_id=cid and x.set_no=chosen_set;
+  end loop;
+  update public.cl_web_cars x set revision=x.revision+1 where x.id=cid returning x.* into c;
+  locked_result:=jsonb_build_object('ok',true,'revision',c.revision,'set_ids',selected_sets);
+  -- No charges for vacant positions, including an entirely empty locked set.
+  if exists(select 1 from public.cl_web_c1_eligible(cid,selected_sets)) then
+   issued:=public.cl_web_c1('bills.issue',jsonb_build_object('carId',cid,'setIds',p->'setIds',
+    'dueAt',due,'instruction',instructions,'revision',c.revision,'commandId',gen_random_uuid()));
+  else issued:=jsonb_build_object('issued',0,'count',0,'amount_cents',0);end if;
   select x.* into c from public.cl_web_cars x where x.id=cid;
   result:=locked_result||jsonb_build_object('revision',c.revision,'billing',issued);
  else

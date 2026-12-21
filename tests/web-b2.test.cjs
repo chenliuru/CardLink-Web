@@ -47,7 +47,7 @@ function harness({plans,confirmReplies=[],latest}){
     b2Rpc:async(action,p)=>{calls.push({action,p});if(action==='claims.preview'){const res=plans.shift();if(res instanceof Error)throw res;return res;}if(action==='detail')return latest||c;if(action==='claims.confirm'){const res=confirmReplies.shift();if(res instanceof Error)throw res;return res||{results:[{member_ids:['1'],kind:'VACANT',set_no:1}]};}throw Error(action);},
     detail:async(id)=>refreshed.push(id),tell:s=>notices.push(s)
   });
-  vm.runInContext(app.slice(app.indexOf('function claimBoard(c)')),ctx);
+  vm.runInContext(app.slice(app.indexOf('function setLabel('),app.indexOf('async function detail('))+app.slice(app.indexOf('function claimBoard(c)')),ctx);
   ctx.c=c; const form=vm.runInContext("claimForm(c)",ctx);
   const button=label=>find(form,n=>n.tag==='button'&&n.children.includes(label));
   const byAria=label=>find(form,n=>n['aria-label']===label);

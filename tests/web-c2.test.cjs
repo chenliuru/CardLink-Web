@@ -5,7 +5,7 @@ const sql=read('backend/cardlink-web-c2.sql'),ui=read('frontend/billing.js'),app
 test('C2 only exposes atomic lock and automatic billing to new UI',()=>{
  assert.match(app,/billRpc\('sets.lock'/);
  assert.doesNotMatch(ui,/billRpc\('bills.issue'|billingIssuePage/);
- assert.ok(sql.indexOf("public.cl_web_b2('sets.lock'")<sql.indexOf("public.cl_web_c1('bills.issue'"));
+ assert.ok(sql.indexOf("locked_result:=jsonb_build_object")<sql.indexOf("public.cl_web_c1('bills.issue'"));
  assert.match(sql,/cl_web_c2_commands/);
 });
 test('C2 private proof storage has direct grants revoked and explicitly scoped read',()=>{

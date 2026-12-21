@@ -25,5 +25,5 @@ test('cancelled car is visibly closed and backend prevents new claims or expansi
  assert.match(sql,/car\.set_count=0 or clock_timestamp\(\)>=car\.cutoff/);
  assert.match(sql,/reduce_target<0/);assert.match(sql,/CAR_CANCELLED/);
  assert.match(b1,/check\(set_count between 0 and 100\)/);assert.match(b1,/cnt not between 1 and 100/);
- assert.match(app,/暂无已成车套数/);
+ assert.match(app,/车主可随时锁定尚未锁车的套数/);
 });

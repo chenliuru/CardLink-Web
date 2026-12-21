@@ -5,6 +5,9 @@ begin;
 alter table public.cl_web_cars add column if not exists revision bigint not null default 0;
 alter table public.cl_web_sets add column if not exists formed_at timestamptz;
 alter table public.cl_web_sets add column if not exists locked_at timestamptz;
+alter table public.cl_web_sets add column if not exists accept_vacancies boolean not null default false;
+alter table public.cl_web_sets add column if not exists late_pay_seconds bigint;
+alter table public.cl_web_sets add column if not exists late_pay_instruction text not null default '';
 do $$ begin
   alter table public.cl_web_sets drop constraint if exists cl_web_sets_state_check;
   alter table public.cl_web_sets add constraint cl_web_sets_state_check check (state in ('open','formed','locked','cancelled','partial_cancelled'));
@@ -133,6 +136,7 @@ declare
   reduce_all boolean;
   reducible_count int;
   expand_count int;
+  late_billing jsonb:='{"issued":0,"count":0}'::jsonb;
   max_set_no int;
 begin
   if actor is null or actor='' or auth.role() is distinct from 'authenticated' or coalesce(auth.jwt()->>'is_anonymous','false')='true' then
@@ -188,7 +192,7 @@ begin
       'owner_name',(select nickname from public.cl_profiles where uid=car.owner_uid),
       'face_id',(select f.id from public.cl_web_faces f where f.car_id=car.id),
       'face',(select f.content from public.cl_web_faces f where f.car_id=car.id),
-      'sets',coalesce((select jsonb_agg(jsonb_build_object('no',s.set_no,'state',s.state,'formed_at',s.formed_at,'locked_at',s.locked_at) order by s.set_no) from public.cl_web_sets s where s.car_id=car.id),'[]'::jsonb),
+      'sets',coalesce((select jsonb_agg(jsonb_build_object('no',s.set_no,'state',s.state,'formed_at',s.formed_at,'locked_at',s.locked_at,'accept_vacancies',s.accept_vacancies and car.cutoff>now()) order by s.set_no) from public.cl_web_sets s where s.car_id=car.id),'[]'::jsonb),
       'claims',coalesce((select jsonb_agg(jsonb_build_object('id',cl.id,'set_no',cl.set_no,'user_name',pr.nickname,'member_ids',cl.member_ids,'status',cl.status,'created_at',cl.created_at) order by cl.set_no,cl.created_at)
         from public.cl_web_claims cl join public.cl_profiles pr on pr.uid=cl.user_uid where cl.car_id=car.id),'[]'::jsonb)
     );
@@ -200,6 +204,9 @@ begin
       or exists(select 1 from public.cl_web_claims h join public.cl_web_cars hc on hc.id=h.car_id
         where h.user_uid=actor and (h.car_id=c.id or hc.owner_uid=c.owner_uid)));
   if not found then raise exception '无权查看此车次，请通过邀请链接进入'; end if;
+  if p_action='sets.lock' and to_regprocedure('public.cl_web_c2_bill_late(uuid,text,jsonb)') is not null then
+    return public.cl_web_c2('sets.lock',p);
+  end if;
   if p_action in ('claims.confirm','sets.lock','sets.reduce','orders.cancel','sets.cutoff','sets.expand') then
     select c.* into car from public.cl_web_cars c where c.id=car_id for update;
   end if;
@@ -229,7 +236,7 @@ begin
       target_set:=null; victim_id:=null; victim_user:=null; victim_members:=null;
       -- Append to the earliest existing incomplete set of this member.
       select s.set_no into target_set from public.cl_web_sets s
-      where s.car_id=car.id and s.state='open'
+      where s.car_id=car.id and (s.state='open' or (s.state='locked' and s.accept_vacancies))
         and exists(select 1 from public.cl_web_claims own where own.car_id=car.id and own.set_no=s.set_no and own.user_uid=actor and own.status='ACTIVE')
         and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr
@@ -239,7 +246,7 @@ begin
       order by s.set_no limit 1;
       if target_set is null then
         select s.set_no into target_set from public.cl_web_sets s
-        where s.car_id=car.id and s.state='open' and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
+        where s.car_id=car.id and (s.state='open' or (s.state='locked' and s.accept_vacancies)) and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
           and not exists(select 1 from jsonb_array_elements(results) vr
                          where (vr->>'set_no')::int=s.set_no
                            and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name)
@@ -266,7 +273,7 @@ begin
       else
         price_cents:=price_cents+(select coalesce(sum((value->>'price_cents')::int),0) from jsonb_array_elements(car.members) where group_ids ? (value->>'name'));
         accepted_count:=accepted_count+jsonb_array_length(group_ids);
-        results:=results||jsonb_build_array(jsonb_build_object('member_ids',group_ids,'kind',case when victim_id is null then 'VACANT' else 'SQUEEZE' end,'set_no',target_set,'victim',case when victim_id is null then null else jsonb_build_object('claim_id',victim_id,'user_name',(select nickname from public.cl_profiles where uid=victim_user),'member_ids',victim_members) end));
+        results:=results||jsonb_build_array(jsonb_build_object('member_ids',group_ids,'kind',case when victim_id is null then 'VACANT' else 'SQUEEZE' end,'set_no',target_set,'auto_locked',exists(select 1 from public.cl_web_sets s where s.car_id=car.id and s.set_no=target_set and s.state='locked' and s.accept_vacancies),'victim',case when victim_id is null then null else jsonb_build_object('claim_id',victim_id,'user_name',(select nickname from public.cl_profiles where uid=victim_user),'member_ids',victim_members) end));
       end if;
     end loop;
     if p_action='claims.preview' then
@@ -291,11 +298,11 @@ begin
       end loop;
       if jsonb_array_length(group_ids)=0 then continue; end if;
       target_set:=null; victim_id:=null; victim_user:=null; victim_members:=null;
-      select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and s.state='open'
+      select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and (s.state='open' or (s.state='locked' and s.accept_vacancies))
         and exists(select 1 from public.cl_web_claims own where own.car_id=car.id and own.set_no=s.set_no and own.user_uid=actor and own.status='ACTIVE')
         and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr where (vr->>'set_no')::int=s.set_no and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name) where group_ids ? vm.name)) order by s.set_no limit 1;
-      if target_set is null then select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and s.state='open' and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
+      if target_set is null then select s.set_no into target_set from public.cl_web_sets s where s.car_id=car.id and (s.state='open' or (s.state='locked' and s.accept_vacancies)) and public.cl_web_b2_group_fits(car.id,s.set_no,group_ids,null)
         and not exists(select 1 from jsonb_array_elements(results) vr where (vr->>'set_no')::int=s.set_no and exists(select 1 from jsonb_array_elements_text(vr->'member_ids') vm(name) where group_ids ? vm.name)) order by s.set_no limit 1; end if;
       if target_set is null and car.seat_rule='squeeze' then
         select s.set_no,cl.id,cl.user_uid,cl.member_ids into target_set,victim_id,victim_user,victim_members from public.cl_web_sets s join public.cl_web_claims cl on cl.car_id=s.car_id and cl.set_no=s.set_no and cl.status='ACTIVE'
@@ -327,10 +334,13 @@ begin
       if own_id is null then insert into public.cl_web_claims(car_id,set_no,user_uid,member_ids,request_id) values(car.id,target_set,actor,merged_members,request_id) returning id into own_id;
       else update public.cl_web_claims set member_ids=merged_members where id=own_id; end if;
       perform public.cl_web_b2_set_formed(car.id,target_set,member_count);
-      results:=results||jsonb_build_array(jsonb_build_object('member_ids',group_ids,'kind',case when victim_id is null then 'VACANT' else 'SQUEEZE' end,'set_no',target_set,'claim_id',own_id));
+      results:=results||jsonb_build_array(jsonb_build_object('member_ids',group_ids,'kind',case when victim_id is null then 'VACANT' else 'SQUEEZE' end,'set_no',target_set,'claim_id',own_id,'auto_locked',exists(select 1 from public.cl_web_sets s where s.car_id=car.id and s.set_no=target_set and s.state='locked' and s.accept_vacancies)));
     end loop;
+    if exists(select 1 from jsonb_array_elements(results) r where r->>'auto_locked'='true') then
+      late_billing:=public.cl_web_c2_bill_late(car.id,actor,results);
+    end if;
     update public.cl_web_cars set revision=revision+1 where id=car.id;
-    group_result:=jsonb_build_object('revision',revision_now+1,'results',results,'events',events);
+    group_result:=jsonb_build_object('revision',revision_now+1,'results',results,'events',events,'billing',late_billing);
     insert into public.cl_web_b2_commands(command_id,actor_uid,action,response) values(request_id,actor,p_action,group_result);
     return group_result;
   end if;
@@ -390,7 +400,7 @@ begin
       reduce_count:=car.set_count-reduce_target;
       if not reduce_all then
         select coalesce(jsonb_agg(x.set_no order by x.priority,x.formed_at desc nulls last,x.set_no desc),'[]'::jsonb) into reduce_ids
-        from (select s.set_no,case when s.state='open' then 0 else 1 end as priority,s.formed_at
+        from (select s.set_no,case when s.formed_at is null then 0 else 1 end as priority,s.formed_at
           from public.cl_web_sets s where s.car_id=car.id and (s.state in ('open','formed','locked') or
             (s.state='partial_cancelled' and exists(select 1 from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=s.set_no and cl.status='ACTIVE')))) x;
         if jsonb_array_length(reduce_ids)>reduce_count then
@@ -414,7 +424,7 @@ begin
         from public.cl_web_claims cl where cl.car_id=car.id and cl.set_no=chosen_set and cl.status='ACTIVE';
       update public.cl_web_claims cl0 set status='CANCELLED',cancelled_at=now(),cancel_reason=reason
         where cl0.car_id=car.id and cl0.set_no=chosen_set and cl0.status='ACTIVE';
-      update public.cl_web_sets s0 set state='cancelled' where s0.car_id=car.id and s0.set_no=chosen_set;
+      update public.cl_web_sets s0 set state='cancelled',accept_vacancies=false where s0.car_id=car.id and s0.set_no=chosen_set;
     end loop;
     reduce_target:=car.set_count-reduce_count;
     if reduce_all then
@@ -450,7 +460,7 @@ begin
     if cancel_set_no is null then raise exception 'ORDER_NOT_FOUND'; end if;
     if actor<>car.owner_uid and not (actor=victim_user and car.return_rule='before_formed' and chosen_state='open') then raise exception 'FORBIDDEN'; end if;
     update public.cl_web_claims set status='CANCELLED',cancelled_at=now(),cancel_reason=reason where id=(p->>'claimId')::uuid;
-    if chosen_state in ('formed','locked') then update public.cl_web_sets s set state='partial_cancelled' where s.car_id=car.id and s.set_no=cancel_set_no; end if;
+    if chosen_state in ('formed','locked') then update public.cl_web_sets s set state='partial_cancelled',accept_vacancies=false where s.car_id=car.id and s.set_no=cancel_set_no; end if;
     insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload) values(car.id,(p->>'claimId')::uuid,'CANCELLED',actor,jsonb_build_object('reason',reason));
     update public.cl_web_cars set revision=revision+1 where id=car.id;
     return jsonb_build_object('ok',true,'revision',revision_now+1);
@@ -458,9 +468,10 @@ begin
 
   if p_action='sets.cutoff' then
     if car.owner_uid<>actor then raise exception 'FORBIDDEN'; end if;
+    update public.cl_web_sets s0 set accept_vacancies=false where s0.car_id=car.id and s0.accept_vacancies and car.cutoff<=now();
     for chosen_set in select s0.set_no from public.cl_web_sets s0 where s0.car_id=car.id and s0.state='open' and car.cutoff<=now() for update loop
       update public.cl_web_claims cl0 set status='CANCELLED',cancelled_at=now(),cancel_reason='CUTOFF' where cl0.car_id=car.id and cl0.set_no=chosen_set and cl0.status='ACTIVE';
-      update public.cl_web_sets s0 set state='cancelled' where s0.car_id=car.id and s0.set_no=chosen_set;
+      update public.cl_web_sets s0 set state='cancelled',accept_vacancies=false where s0.car_id=car.id and s0.set_no=chosen_set;
       insert into public.cl_web_claim_events(car_id,event_type,actor_uid,payload) values(car.id,'CUTOFF_CANCELLED',actor,jsonb_build_object('set_no',chosen_set));
     end loop;
     update public.cl_web_cars set revision=revision+1 where id=car.id;
@@ -476,8 +487,11 @@ declare
   chosen_set int;
   affected_cars int:=0;
   affected_sets int:=0;
+  closed_vacancies boolean;
 begin
   for c in select * from public.cl_web_cars where cutoff<=now() order by cutoff for update loop
+    update public.cl_web_sets s set accept_vacancies=false where s.car_id=c.id and s.accept_vacancies;
+    closed_vacancies:=found;
     for chosen_set in select set_no from public.cl_web_sets where car_id=c.id and state='open' for update loop
       insert into public.cl_web_claim_events(car_id,claim_id,event_type,actor_uid,payload)
         select c.id,cl.id,'CUTOFF_CANCELLED',c.owner_uid,jsonb_build_object('set_no',chosen_set)
@@ -487,7 +501,7 @@ begin
       update public.cl_web_sets set state='cancelled' where car_id=c.id and set_no=chosen_set;
       affected_sets:=affected_sets+1;
     end loop;
-    if found then
+    if found or closed_vacancies then
       update public.cl_web_cars set revision=revision+1 where id=c.id;
       affected_cars:=affected_cars+1;
     end if;
