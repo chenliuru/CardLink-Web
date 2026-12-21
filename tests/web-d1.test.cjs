@@ -19,8 +19,22 @@ test('D1 arrival records are idempotent and calculate storage deadlines',()=>{
  assert.match(sql,/if not found or not \(claim\.member_ids \? member_name\) then raise exception/);
  assert.match(sql,/perform pg_advisory_xact_lock/);
 });
+test('D1 corrective migration adds the missing business-key index and keeps the newest legacy duplicate',()=>{
+ const fix=read('backend/cardlink-web-d1-fix.sql');
+ assert.match(fix,/delete from public\.cl_web_arrivals a[\s\S]*using public\.cl_web_arrivals b/);
+ assert.match(fix,/create unique index if not exists cl_web_arrivals_claim_member_uidx/);
+ assert.match(fix,/on conflict\(claim_id,member_name\) do update/);
+});
+test('D1 progress is sequential and ARRIVED bulk-creates per-card arrivals',()=>{
+ const fix=read('backend/cardlink-web-d1-fix.sql');
+ for(const token of ["stage_order text[]:=array['ORDERED','IN_TRANSIT','PARTIAL_ARRIVED','ARRIVED','CLOSED']",'采购进度必须按顺序记录',"if stage='ARRIVED' then",'jsonb_array_elements_text(claim.member_ids)'])assert.ok(fix.includes(token),token);
+ assert.match(fix,/current_stage/);
+});
 test('D1 frontend exposes owner progress and member arrival views',()=>{
  for(const token of ['打开采购与到货','记录采购进度','标记到货','我的到货','d1Rpc','progress.list','arrival.mark'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.match(app,/fulfillmentEntry\(c\)/);
- assert.match(html,/fulfillment\.js\?v=d1-fulfillment-20261221/);
+ assert.match(html,/fulfillment\.js\?v=d1-fix-20261221/);
+ assert.match(ui,/记录下一节点/);
+ assert.match(ui,/stage\.disabled=true/);
+ assert.match(ui,/next_stage/);
 });
