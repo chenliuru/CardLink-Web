@@ -12,6 +12,51 @@ where a.claim_id=b.claim_id
 create unique index if not exists cl_web_arrivals_claim_member_uidx
   on public.cl_web_arrivals(claim_id,member_name);
 
+do $constraint$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid='public.cl_web_arrivals'::regclass
+       and conname='cl_web_arrivals_claim_member_key'
+  ) then
+    alter table public.cl_web_arrivals
+      add constraint cl_web_arrivals_claim_member_key
+      unique using index cl_web_arrivals_claim_member_uidx;
+  end if;
+end $constraint$;
+
+-- Backfill cards for cars that reached ARRIVED before the idempotent RPC fix.
+do $backfill$
+declare
+  car record; claim record; member text; days int; due timestamptz;
+begin
+  for car in
+    select c.id,c.owner_uid,c.storage_days,c.storage_mode,
+           (select e.created_at from public.cl_web_fulfillment_events e
+             where e.car_id=c.id and e.stage='ARRIVED'
+             order by e.created_at desc,e.id desc limit 1) as arrived_at
+      from public.cl_web_cars c
+     where exists (select 1 from public.cl_web_fulfillment_events e
+                    where e.car_id=c.id and e.stage='ARRIVED')
+  loop
+    days:=greatest(1,least(coalesce(car.storage_days,30),365));
+    for claim in select cl.* from public.cl_web_claims cl
+      where cl.car_id=car.id and cl.status='ACTIVE' loop
+      for member in select jsonb_array_elements_text(claim.member_ids) loop
+        due:=car.arrived_at+days*interval '1 day';
+        insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
+          values(car.id,claim.id,car.owner_uid,claim.user_uid,member,car.arrived_at,due)
+          on conflict on constraint cl_web_arrivals_claim_member_key do nothing;
+      end loop;
+    end loop;
+    if car.storage_mode='latest' then
+      update public.cl_web_arrivals a
+         set storage_due_at=(select max(x.arrived_at) from public.cl_web_arrivals x where x.car_id=car.id)+days*interval '1 day'
+       where a.car_id=car.id and a.status='IN_STORAGE';
+    end if;
+  end loop;
+end $backfill$;
+
 create or replace function public.cl_web_d1(p_action text,p jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 #variable_conflict use_variable
@@ -108,7 +153,7 @@ begin
           due:=arrival_time+days*interval '1 day';
           insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
             values(car_id,claim.id,actor,user_uid,member_name,arrival_time,due)
-            on conflict(claim_id,member_name) do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE';
+            on conflict on constraint cl_web_arrivals_claim_member_key do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE';
         end loop;
       end loop;
       if car.storage_mode='latest' then
@@ -135,7 +180,7 @@ begin
     due:=arrival_time+days*interval '1 day';
     insert into public.cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
       values(car_id,claim_id,actor,user_uid,member_name,arrival_time,due)
-      on conflict(claim_id,member_name) do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE';
+      on conflict on constraint cl_web_arrivals_claim_member_key do update set arrived_at=excluded.arrived_at,storage_due_at=excluded.storage_due_at,status='IN_STORAGE';
     if car.storage_mode='latest' then
       update public.cl_web_arrivals a set storage_due_at=(select max(x.arrived_at) from public.cl_web_arrivals x where x.car_id=car_id)+days*interval '1 day'
        where a.car_id=car_id and a.status='IN_STORAGE';
