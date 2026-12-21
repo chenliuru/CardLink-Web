@@ -24,7 +24,7 @@ test('B2 migration keeps B1 additive and exposes the required RPC actions', () =
 test('B2 web UI uses server planning and a single quantity-confirmation entry', () => {
   for (const token of [
     "db.rpc('cl_web_b2'", "b2Rpc('claims.preview'", "b2Rpc('claims.confirm'",
-    "b2Rpc('orders.cancel'", "b2Rpc('sets.lock'", "b2Rpc('sets.reduce'", '实时排表', '分批锁车', '减少套数',
+    "b2Rpc('orders.cancel'", "billRpc('sets.lock'", "b2Rpc('sets.reduce'", '实时排表', '分批锁车', '减少套数',
     "class:'claim-stepper'", '确认认领', '当前排表'
   ]) assert.ok(app.includes(token), `missing UI token: ${token}`);
   assert.match(app, /const claimBox=claimForm\(c,byMember\);/);

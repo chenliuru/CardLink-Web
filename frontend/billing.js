@@ -1,12 +1,12 @@
 'use strict';
-// C1 uses a distinct RPC and returns no private image or raw identity data.
+// C2 uses scoped RPC; image retrieval is separately authorized.
 async function billRpc(action,p={}){
- const r=await db.rpc('cl_web_c1',{p_action:action,p});
+ const r=await db.rpc('cl_web_c2',{p_action:action,p});
  if(r.error)throw Error(r.error.message||'账单服务暂不可用');
  return r.data;
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
-const billEventNames={ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成'};
+const billEventNames={ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
 const billTotals=bills=>({
  due:bills.filter(b=>billOpen(b)||b.status==='PENDING_REVIEW').reduce((s,b)=>s+Number(b.active_cents),0),
@@ -45,6 +45,31 @@ function billCard(b,view,refresh){
   const note=await askDialog({title:'私下处理完成',message:'仅记录已与车员沟通处理，不记录或执行真实退款金额。原账单和付款记录不变。',reasonLabel:'处理说明',confirmLabel:'确认处理完成'});
   if(note===null)return;await billRpc('bills.resolveCancellation',{billId:b.id,note,commandId:crypto.randomUUID()});await refresh();tell('已保留私下处理记录。');
  };
+ const proofs=b.proofs||[], pending=proofs.find(p=>p.status==='PENDING');
+ const submitProof=async()=>{
+  const file=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',id:'bill-proof-file'});
+  const answer=await askDialog({title:'提交付款凭证',message:'请上传对应此账单的付款截图。仅你和车主可以查看。内测请使用模拟截图，避免上传真实金融信息。',summary:el('div',{},el('p',{},'账单金额：'+cash(b.active_cents)),el('label',{for:file.id},'选择付款截图'),file),confirmLabel:'提交待核款'});
+  if(!answer)return;
+  if(!file.files?.[0])throw Error('请选择付款截图');
+  const image=await imageData(file.files[0],1600);
+  await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
+  await refresh();tell('凭证已提交，等待车主核款。');
+ };
+ const viewProof=async p=>{
+  const value=await billRpc('proof.get',{proofId:p.id});
+  if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value.image||''))throw Error('付款凭证读取失败');
+  const img=el('img',{src:value.image,alt:'付款凭证',class:'bill-proof-image'});
+  await askDialog({title:'付款凭证',message:'提交金额：'+cash(p.submitted_cents)+' · '+formatTime(p.created_at),summary:img,confirmLabel:'关闭'});
+ };
+ const reviewProof=async decision=>{
+  if(!pending)return;
+  const privateChanged=b.private_resolution==='PENDING'||Number(b.active_cents)!==Number(pending.submitted_cents);
+  const note=await askDialog({title:decision==='APPROVED'?'确认核款通过':'驳回付款凭证',message:privateChanged?'订单已变化，请先私下沟通。原凭证与原提交金额仍将保留。':decision==='APPROVED'?'确认已核实付款后再操作，系统不会自动核验或转账。':'车员可按驳回原因重新上传。',summary:el('div',{},'凭证金额 '+cash(pending.submitted_cents)+' · 当前账单 '+cash(b.active_cents)),reasonLabel:decision==='REJECTED'||privateChanged?'处理说明':null,confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
+  if(note===null)return;
+  await billRpc('proof.review',{billId:b.id,proofId:pending.id,expectedCents:b.active_cents,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()});
+  await refresh();tell(decision==='APPROVED'?'核款已通过。':'已驳回，车员可查看原因。');
+ };
+ const proofBox=proofs.length?el('div',{class:'bill-proof-list'},el('h3',{},'付款凭证'),...proofs.map(p=>el('div',{class:'bill-proof-row'},el('div',{},el('strong',{},({PENDING:'待核款',APPROVED:'核款通过',REJECTED:'已驳回'})[p.status]||p.status),el('p',{class:'bill-meta'},cash(p.submitted_cents)+' · '+formatTime(p.created_at)),p.review_note?el('p',{},'说明：'+p.review_note):null),button('查看凭证',()=>viewProof(p),'quiet')))):null;
  const events=b.events||[];
  return el('article',{class:'bill-card'},
   el('div',{class:'car-line'},el('strong',{},b.car_title+' · '+b.title),el('span',{class:'tag bill-state '+(b.status==='PAID'?'bill-paid':'')},billStatus[b.status]||b.status)),
@@ -55,9 +80,11 @@ function billCard(b,view,refresh){
   billLines(b.lines||[]),
   el('p',{class:'bill-meta'},'付款截止：'+formatTime(b.due_at),b.overdue?el('span',{class:'tag bill-overdue'},'逾期'):null),
   b.instruction?el('p',{class:'description bill-instructions'},'付款说明：'+b.instruction):null,
-  b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},'已确认付款的认领发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
-  owner?el('div',{class:'bill-actions'},billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
-  !owner&&billOpen(b)?el('p',{class:'bill-meta'},'请与车主私下确认。当前 C1 仅作账单状态内测，付款截图上传尚未开放。'):null,
+  b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
+  proofBox,
+  owner?el('div',{class:'bill-actions'},pending&&b.status==='PENDING_REVIEW'?button('核款通过',()=>reviewProof('APPROVED'),'primary'):null,pending&&b.status==='PENDING_REVIEW'?button('驳回凭证',()=>reviewProof('REJECTED'),'quiet'):null,billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
+  !owner&&billOpen(b)?button(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',submitProof,'primary'):null,
+  !owner&&b.status==='PENDING_REVIEW'?el('p',{class:'bill-meta'},'已提交付款凭证，等待车主核款。'):null,
   events.length?el('details',{class:'bill-events'},el('summary',{},'处理记录'),...events.map(e=>el('div',{},el('strong',{},billEventNames[e.type]||e.type),el('small',{},formatTime(e.at)),e.data?.note?el('p',{},e.data.note):e.data?.reason?el('p',{},e.data.reason):null))):null,
   button('查看车次',()=>detail(b.car_id),'quiet'));
 }
@@ -82,30 +109,6 @@ async function billsPage(view='member',carId=null){
   billSummary(list,view),el('div',{class:'bill-filter'},search,filter),holder);
  render();
 }
-async function billingIssuePage(c,byMember=false){
- const options=await billRpc('bills.issueOptions',{carId:c.id});
- if(!options.sets.length){panel(button('‹ 返回车次',()=>detail(c.id,byMember),'quiet'),el('h1',{},'发起卡款'),el('p',{},'没有已锁车且尚未开账单的有效小卡。成车后先锁车，再发起收款。'),button('查看车次账单',()=>billsPage('owner',c.id),'primary'));return;}
- const rows=options.sets.map(s=>({s,check:el('input',{type:'checkbox',checked:true,value:s.no})}));
- const due=input('bill-due',dateInput(Date.now()+7*86400000),'datetime-local');
- const instruction=textArea('bill-instruction','',1000);instruction.placeholder='填写付款约定（选填）';
- const summary=el('div',{class:'claim-total'});
- const update=()=>{const checked=rows.filter(r=>r.check.checked);summary.replaceChildren(el('span',{},checked.reduce((n,r)=>n+r.s.count,0)+' 张 · 预计账单'),el('strong',{},cash(checked.reduce((n,r)=>n+Number(r.s.amount_cents),0))));submit.disabled=checked.length===0;};
- const submit=button('确认收款范围',async()=>{
-  const sets=rows.filter(r=>r.check.checked).map(r=>r.s.no),dt=new Date(due.value+':00+08:00');
-  if(!sets.length||!Number.isFinite(+dt)||+dt<=Date.now())throw Error('请选择套数及有效付款截止时间');
-  const params={carId:c.id,setIds:sets,dueAt:dt.toISOString(),instruction:instruction.value.trim()};
-  const preview=await billRpc('bills.preview',params);
-  const detailBox=el('div',{class:'bill-preview'},...preview.groups.map(g=>el('div',{},el('div',{class:'car-line'},el('strong',{},g.member_name+' · '+g.count+' 张'),el('strong',{},cash(g.amount_cents))),billLines(g.lines))),el('div',{class:'claim-total'},el('span',{},'合计 '+preview.count+' 张'),el('strong',{},cash(preview.amount_cents))));
-  const confirm=await askDialog({title:'确认发起卡款',message:preview.groups.length+' 位车员的正式账单 · 仅包含已锁车且未收费的有效小卡。',summary:detailBox,confirmLabel:'生成账单'});
-  if(!confirm)return;
-  await billRpc('bills.issue',{...params,revision:preview.revision,commandId:crypto.randomUUID()});await billsPage('owner',c.id);tell('卡款账单已生成，相关车员可查看。');
- },'primary');
- rows.forEach(r=>r.check.addEventListener('change',update));
- panel(button('‹ 返回车次',()=>detail(c.id,byMember),'quiet'),el('h1',{},'发起卡款'),el('p',{},c.title+' · 只选择已锁车且尚未生成账单的套数。'),
-  ...rows.map(r=>el('label',{class:'bill-select'},el('span',{},r.check,' 第'+r.s.no+'套 · '+r.s.count+' 张'),el('strong',{},cash(r.s.amount_cents)))),
-  el('label',{for:due.id},'付款截止（北京时间）'),due,el('label',{for:instruction.id},'付款说明'),instruction,summary,submit);
- update();
-}
 function billingCarControls(c,byMember){
- return c.is_owner?el('div',{class:'share-area bill-car-controls'},el('h2',{},'卡款账单'),c.sets.some(s=>s.locked_at&&['locked','partial_cancelled'].includes(s.state))?button('发起卡款',()=>billingIssuePage(c,byMember),'primary'):el('p',{},'锁车后可发起卡款。'),button('查看车次账单',()=>billsPage('owner',c.id),'quiet')):el('div',{class:'share-area'},button('我的车次账单',()=>billsPage('member',c.id),'quiet'));
+ return c.is_owner?el('div',{class:'share-area bill-car-controls'},el('h2',{},'卡款账单'),el('p',{},'锁车时自动生成卡款账单。'),button('查看车次账单',()=>billsPage('owner',c.id),'quiet')):el('div',{class:'share-area'},button('我的车次账单',()=>billsPage('member',c.id),'quiet'));
 }

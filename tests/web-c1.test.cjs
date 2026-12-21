@@ -18,8 +18,8 @@ test('C1 client retains car detail and adds role scoped bill pages without payme
  assert.ok(app.includes("button('我的账单',()=>billsPage('member'))"));
  assert.ok(app.includes("button('核款工作台',()=>billsPage('owner'))"));
  assert.ok(app.includes('billingCarControls(c,byMember)'));
- assert.ok(billing.includes("billRpc('bills.preview',params)"));
- assert.ok(billing.includes("billRpc('bills.issue',{...params,revision:preview.revision"));
+ assert.ok(app.includes("billRpc('sets.lock'"));
+ assert.doesNotMatch(billing,/billingIssuePage|billRpc\('bills\.issue/);
  assert.ok(billing.includes("expectedCents:b.active_cents"));
  assert.doesNotMatch(billing,/navigator\.share|paymentProvider|proofFile/);
 });
