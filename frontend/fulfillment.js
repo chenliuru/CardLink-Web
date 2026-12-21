@@ -31,8 +31,17 @@ async function addFulfillmentProgress(carId,nextStages,rows=[]){
  const note=textArea('d1-progress-note','',500);
  const candidates=(rows||[]).filter(row=>!row.arrival);
  const selection=el('div',{class:'d1-partial-selection'});
+ const orderProofBox=el('div',{class:'d1-order-proof'});
+ const proofFile=el('input',{id:'d1-order-proof-file',type:'file',accept:'image/jpeg,image/png,image/webp'});
+ const proofPreview=el('div',{class:'image-preview'});
+ proofFile.addEventListener('change',async()=>{proofPreview.textContent='正在处理截图…';proofPreview.dataset.image='';try{if(proofFile.files?.[0]){const image=await imageData(proofFile.files[0],1600);proofPreview.dataset.image=image;proofPreview.replaceChildren(el('img',{src:image,alt:'待上传下单截图',class:'bill-proof-image'}));}}catch(e){proofFile.value='';proofPreview.textContent=e.message;}});
  const renderSelection=()=>{
   selection.replaceChildren();
+  orderProofBox.replaceChildren();
+  if(stage.value==='ORDERED'){
+   orderProofBox.append(el('p',{},'请上传车主下单后的截图，参与者可在采购进度中查看。'),el('label',{for:proofFile.id},'下单截图（必传）'),proofFile,proofPreview);
+   return;
+  }
   if(stage.value!=='PARTIAL_ARRIVED')return;
   if(!candidates.length){selection.append(el('p',{class:'empty'},'当前没有可选择的未到货套位。'));return;}
   selection.append(el('p',{},'请选择本次已经到货的套位，保存后会同步登记到货。'));
@@ -42,11 +51,13 @@ async function addFulfillmentProgress(carId,nextStages,rows=[]){
   }
  };
  stage.addEventListener('change',renderSelection);renderSelection();
- const result=await askDialog({title:'记录采购进度',message:'已下单后先进入运输中。运输中可选择“部分到货”并一次勾选已到货套位，也可以直接选择“全部到货”。',summary:el('div',{},...field('下一节点',stage),selection,...field('进度说明（可选）',note)),confirmLabel:'保存进度'});
+ const result=await askDialog({title:'记录采购进度',message:'已下单后先进入运输中。运输中可选择“部分到货”并一次勾选已到货套位，也可以直接选择“全部到货”。',summary:el('div',{},...field('下一节点',stage),selection,orderProofBox,...field('进度说明（可选）',note)),confirmLabel:'保存进度'});
  if(result===null)return;
  const arrivals=stage.value==='PARTIAL_ARRIVED'?[...selection.querySelectorAll('.d1-partial-choice:checked')].map(x=>({claimId:x.dataset.claimId,memberName:x.dataset.memberName})):[];
+ const orderProof=stage.value==='ORDERED'?proofPreview.dataset.image||'':'';
+ if(stage.value==='ORDERED'&&!orderProof){tell('请上传下单截图。');return;}
  if(stage.value==='PARTIAL_ARRIVED'&&!arrivals.length){tell('请至少选择一张已到货小卡。');return;}
- await d1Rpc('progress.add',{carId,stage:stage.value,note:note.value.trim(),arrivals,commandId:crypto.randomUUID()});
+ await d1Rpc('progress.add',{carId,stage:stage.value,note:note.value.trim(),arrivals,orderProof,commandId:crypto.randomUUID()});
  tell(stage.value==='ARRIVED'?'已记录全部到货，逐张到货已同步。':stage.value==='PARTIAL_ARRIVED'?'已记录部分到货，所选套位已同步登记。':'采购进度已记录。');
  await fulfillmentPage(carId);
 }
@@ -61,11 +72,17 @@ async function skipFulfillmentProgress(carId,nextStage){
  tell('已跳过'+d1StageNames[nextStage]+'，进入'+d1StageNames[target]+'。');
  await fulfillmentPage(carId);
 }
+async function viewOrderProof(proofId){
+ const value=await d1Rpc('orderproof.get',{proofId});
+ const img=el('img',{src:value.image,alt:'车主下单截图',class:'bill-proof-image'});
+ await askDialog({title:'车主下单截图',message:'仅当前车次参与者和车主可以查看。',summary:img,confirmLabel:'关闭'});
+}
 async function undoFulfillmentProgress(carId,currentStage){
- const result=await askDialog({title:'撤回最近节点',message:'只会撤回最近一次有效采购节点。撤回部分到货或全部到货时，该节点自动登记的到货记录也会一起撤回；此前节点和手动登记记录不受影响。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:'确认撤回'});
+ const deletingClosed=currentStage==='CLOSED';
+ const result=await askDialog({title:deletingClosed?'删除采购完成节点':'撤回最近节点',message:deletingClosed?'删除后车次恢复为“全部到货”，历史记录保留，之后仍可重新记录采购完成。':'只会撤回最近一次有效采购节点。撤回部分到货或全部到货时，该节点自动登记的到货记录也会一起撤回；此前节点和手动登记记录不受影响。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:deletingClosed?'确认删除':'确认撤回'});
  if(result===null)return;
  await d1Rpc('progress.undo',{carId,commandId:crypto.randomUUID()});
- tell('已撤回最近一次采购节点。');
+ tell(deletingClosed?'已删除采购完成节点。':'已撤回最近一次采购节点。');
  await fulfillmentPage(carId);
 }
 async function markArrival(carId,row){
@@ -81,7 +98,7 @@ async function fulfillmentPage(carId){
  const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
  const timelineEvents=[]; const seenStages=new Set();
  for(const e of (data.events||[]).slice().sort((a,b)=>d1StageOrder.indexOf(a.stage)-d1StageOrder.indexOf(b.stage)||Date.parse(a.created_at)-Date.parse(b.created_at))){if(e.active===false){timelineEvents.push(e);continue;}if(!seenStages.has(e.stage)){seenStages.add(e.stage);timelineEvents.push(e);}}
- const timeline=timelineEvents.length?el('div',{class:'d1-timeline'},...timelineEvents.map(e=>el('div',{class:'d1-timeline-item'},el('span',{class:'tag'},e.active===false?'已撤回 · '+(d1StageNames[e.stage]||e.stage):(d1StageNames[e.stage]||e.stage)),el('small',{},formatTime(e.created_at)),e.note?el('p',{},e.note):null))):el('p',{class:'empty'},'还没有采购进度记录。');
+ const timeline=timelineEvents.length?el('div',{class:'d1-timeline'},...timelineEvents.map(e=>el('div',{class:'d1-timeline-item'},el('span',{class:'tag'},e.active===false?'已撤回 · '+(d1StageNames[e.stage]||e.stage):(d1StageNames[e.stage]||e.stage)),el('small',{},formatTime(e.created_at)),e.note?el('p',{},e.note):null,e.order_proof?button('查看下单截图',()=>viewOrderProof(e.order_proof.id),'quiet'):null))):el('p',{class:'empty'},'还没有采购进度记录。');
  const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{
   const arrival=row.arrival;
   return el('div',{class:'d1-arrival-row'},el('div',{},el('strong',{},'第'+row.claim.set_no+'套 · '+row.member),el('small',{},row.claim.user_name||'参与者'),arrival?el('p',{class:'bill-meta'},'到货 '+formatTime(arrival.arrived_at)+' · '+d1FormatDue(arrival.storage_due_at)):el('p',{class:'bill-meta'},'尚未登记到货')),owner&&!arrival?button('标记到货',()=>markArrival(carId,row),'quiet'):arrival?el('span',{class:'tag'},arrival.status==='SHIPPED'?'已发货':'已入仓'):null);
