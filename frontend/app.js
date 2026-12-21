@@ -105,7 +105,7 @@ function partitionCars(cars){
 async function home(){
  route();const cars=await b2Rpc('list'),groups=partitionCars(cars);
  const known=groups.owners.map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.length?owner.cars.map(groupCard):el('p',{class:'empty'},'暂无车次。')));
- panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner'))),
+ panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的账单',()=>billsPage('member')),button('核款工作台',()=>billsPage('owner')),button('收款信息',paymentSettingsPage,'quiet')),
  el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
  el('h2',{},'我参与的'),groups.participated.map(groupCard),groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
  el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主发布的所有车次。'),
