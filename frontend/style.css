@@ -77,3 +77,34 @@ main{max-width:680px}#notice{position:sticky;bottom:12px;background:#f5f5fa;max-
 .participation-tag{background:#e6f2e9;color:#356a51}
 
 .detail-share-wrap{margin-bottom:8px}.share-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.share-line .detail-share{margin:0}.share-feedback{font-size:13px;color:#5f537d}.share-manual{width:100%;margin-top:8px}.share-manual[hidden]{display:none}.share-copy-buffer{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+
+/* C1 billing: compact, mobile-friendly, same visual language as car detail. */
+.bill-home-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.bill-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+.bill-metrics>div{background:#f6f4fa;border:1px solid #eeeaf3;border-radius:12px;padding:10px;min-width:0}
+.bill-metrics small{display:block;color:#776f86;font-size:12px}
+.bill-metrics strong{display:block;font-size:18px;overflow-wrap:anywhere}
+.bill-filter{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0}
+.bill-card{border:1px solid #e8e4ef;border-radius:14px;margin:12px 0;padding:14px;overflow-wrap:anywhere}
+.bill-card .car-line>strong{min-width:0}
+.bill-card .tag{flex:none}
+.bill-meta{color:#77728a;font-size:12px;margin:8px 0}
+.bill-meta .tag{margin-left:6px}
+.bill-amount{margin:12px 0;font-size:14px}
+.bill-amount strong{font-size:20px;color:#3d315e}
+.bill-lines{margin:8px 0;border-top:1px solid #eeedf2}
+.bill-line{padding:7px 0;border-bottom:1px solid #eeedf2;display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.bill-line strong{flex:none}
+.bill-cancelled{color:#847e8b;text-decoration:line-through}
+.bill-paid{background:#e6f2e9;color:#306c50}
+.bill-overdue,.bill-warning{background:#faf0dc;color:#875c23}
+.bill-warning{padding:10px;border-radius:10px;font-size:13px}
+.bill-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.bill-actions .primary{margin:0;width:100%}
+.bill-instructions{font-size:13px;margin-bottom:8px}
+.bill-select{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #eeeaf3;padding:10px 0}
+.bill-select input{margin-right:5px}.bill-select strong{flex:none}
+.bill-events{margin:10px 0;font-size:13px;color:#6555a3}
+.bill-events summary{cursor:pointer}.bill-events>div{color:#5f596d;border-top:1px solid #eeeaf3;padding:8px 0}
+.bill-events small{display:block;font-size:11px}.bill-events p{margin:2px 0;font-size:12px}
+.bill-preview{max-height:42vh;overflow-y:auto}.bill-preview>div{margin:8px 0}
