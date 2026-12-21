@@ -62,7 +62,7 @@ async function skipFulfillmentProgress(carId,nextStage){
  await fulfillmentPage(carId);
 }
 async function undoFulfillmentProgress(carId,currentStage){
- const result=await askDialog({title:'撤回最近节点',message:'只会撤回最近一次有效采购节点。撤回部分到货时，本次节点登记的到货套位也会一起撤回；全部到货后若已有到货记录，不能直接撤回。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:'确认撤回'});
+ const result=await askDialog({title:'撤回最近节点',message:'只会撤回最近一次有效采购节点。撤回部分到货或全部到货时，该节点自动登记的到货记录也会一起撤回；此前节点和手动登记记录不受影响。',summary:el('div',{},'最近节点：'+(d1StageNames[currentStage]||currentStage)),confirmLabel:'确认撤回'});
  if(result===null)return;
  await d1Rpc('progress.undo',{carId,commandId:crypto.randomUUID()});
  tell('已撤回最近一次采购节点。');
