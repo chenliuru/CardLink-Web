@@ -51,6 +51,6 @@ test('D1.3 undo removes generated arrivals for both partial and all arrival node
  const sql3=read('backend/cardlink-web-d1-3.sql');
  assert.match(sql3,/if stage in \\(\'PARTIAL_ARRIVED\',\'ARRIVED\'\\) then/);
  assert.match(sql3,/delete from public\\.cl_web_arrivals where source_event_id=latest_event_id/);
- assert.match(sql3,/source_event_id=coalesce\\(public\\.cl_web_arrivals\\.source_event_id,excluded\\.source_event_id\\)/);
+ assert.match(sql3,/source_event_id=coalesce\(public\.cl_web_arrivals\.source_event_id,excluded\.source_event_id\)/);
  assert.match(ui,/此前节点和手动登记记录不受影响/);
 });
