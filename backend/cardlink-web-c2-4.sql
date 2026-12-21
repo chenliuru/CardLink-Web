@@ -106,9 +106,15 @@ begin
       image_bytes:=decode(substring(encoded from 24),'base64');
       if octet_length(image_bytes) not between 4 and 337500 or substring(image_bytes from 1 for 3)<>decode('ffd8ff','hex') or substring(image_bytes from octet_length(image_bytes)-1 for 2)<>decode('ffd9','hex') then raise exception '收款码图片无效或过大';end if;
     else image_bytes:=null; end if;
-    insert into public.cl_web_payment_settings(owner_uid,payment_label,payment_note,image_bytes,updated_at)
-      values(owner_uid,label,note,image_bytes,now())
-      on conflict(owner_uid) do update set payment_label=excluded.payment_label,payment_note=excluded.payment_note,image_bytes=excluded.image_bytes,updated_at=now();
+    -- Use an explicit update-then-insert path. This remains compatible with
+    -- environments where the table predates the C2.4 primary-key constraint.
+    update public.cl_web_payment_settings as s
+       set payment_label=label,payment_note=note,image_bytes=image_bytes,updated_at=now()
+     where s.owner_uid=actor;
+    if not found then
+      insert into public.cl_web_payment_settings(owner_uid,payment_label,payment_note,image_bytes,updated_at)
+        values(actor,label,note,image_bytes,now());
+    end if;
     result:=jsonb_build_object('ok',true,'owner_uid',owner_uid);
   elsif p_action='payment.clear' then
     delete from public.cl_web_payment_settings where owner_uid=actor;
@@ -129,7 +135,7 @@ begin
     if jsonb_typeof(p->'billIds') is distinct from 'array' then raise exception '请选择账单';end if;
     select array_agg((v)::uuid order by v::uuid) into bill_ids from jsonb_array_elements_text(p->'billIds') q(v);
     if coalesce(cardinality(bill_ids),0) not between 2 and 50 then raise exception '合并付款至少选择两笔账单';end if;
-    select count(*) into bill_count from public.cl_web_bills where id=any(bill_ids) and user_uid=actor and status in ('UNPAID','REJECTED');
+    select count(*) into bill_count from public.cl_web_bills x where x.id=any(bill_ids) and x.user_uid=actor and x.status in ('UNPAID','REJECTED');
     if bill_count<>cardinality(bill_ids) then raise exception '存在不可合并的账单';end if;
     select x.owner_uid into owner_uid from public.cl_web_bills x where x.id=bill_ids[1];
     if exists(select 1 from public.cl_web_bills x where x.id=any(bill_ids) and x.owner_uid<>owner_uid) then raise exception '跨车主账单不能合并';end if;

@@ -7,11 +7,15 @@ test('C2.4 private payment settings are owner-scoped and image bytes are protect
  for(const token of ['cl_web_payment_settings','cl_web_notifications','payment.save','payment.clear','payment.get','notifications.list','notifications.read','revoke all on table public.%I','grant execute on function public.cl_web_c24'])assert.ok(sql.includes(token),token);
  assert.match(sql,/owner_uid<>actor then raise exception '无权查看收款信息'/);
  assert.match(sql,/image_bytes bytea check/);
+ assert.doesNotMatch(sql,/on conflict\(owner_uid\)/);
+ assert.match(sql,/update public\.cl_web_payment_settings as s/);
+ assert.match(sql,/if not found then\s+insert into public\.cl_web_payment_settings/);
 });
 test('C2.4 merged payment keeps original bills and enforces same owner pending review',()=>{
  for(const token of ['cl_web_payment_batches','cl_web_payment_batch_lines','batch.preview','batch.submit','batch.review','PENDING_REVIEW','已有待核款凭证','跨车主账单不能合并','BATCH_PROOF_SUBMITTED','BATCH_PROOF_APPROVED','BATCH_PROOF_REJECTED'])assert.ok(sql.includes(token),token);
  assert.match(sql,/update public\.cl_web_bills x set status='PENDING_REVIEW'/);
  assert.match(sql,/update public\.cl_web_bills x set status='PAID'/);
+ assert.match(sql,/from public\.cl_web_bills x where x\.id=any\(bill_ids\) and x\.user_uid=actor/);
  for(const token of ['合并付款','batch-bill-choice','batch.submit','batch.review','通过','重新上传凭证'])assert.ok(ui.includes(token),token);
 });
 test('C2.4 extra bill derives participant from an existing owner bill',()=>{

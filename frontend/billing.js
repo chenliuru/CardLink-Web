@@ -7,7 +7,7 @@ async function billRpc(action,p={}){
 }
 async function c24Rpc(action,p={}){
  const r=await db.rpc('cl_web_c24',{p_action:action,p});
- if(r.error)throw Error(r.error.message||'C2.4 账单服务暂不可用');
+ if(r.error){const e=r.error;throw Error([e.message,e.details,e.hint,e.code].filter(Boolean).join(' · ')||'C2.4 账单服务暂不可用');}
  return r.data;
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
