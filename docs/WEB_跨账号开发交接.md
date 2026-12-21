@@ -67,3 +67,7 @@ B/C：车主下单记录上传、收款码/支付凭证与仅付款核审、合�
 - 提交 `1bd2d08e3d4f1f9650080c3cfd30575088cc250a` 已完成账单统计卡片点击筛选、待付款/核款按真实 `owner_uid` 分组和组内合并、待核款账单收款信息入口。
 - CloudBase `public.cl_web_c1` 已成功热修复，静态托管版本 `cardlink-web-c24-002` 已成功发布到 `/web-c2`。现有数据与账号保留。
 - 新内测入口：https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=20261221-c24-billnav
+
+
+## 2026-12-21 C2.4.2 账单资源缓存修订
+上一版发布遗漏了前端资源版本递增，导致客户端可能继续复用旧 `billing.js`。已更新入口资源参数并发布静态服务 `cardlink-web-c24-003`，状态成功。线上已验证入口引用 `billing.js?v=c2-billnav-20261221`。功能提交 `d0fe3f3a32527825d7c801ba02bdf01bdc0dfb89`。
