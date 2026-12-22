@@ -23,7 +23,7 @@ async function main(){
  insert into cl_beta_allowed select uid from cl_profiles;
  insert into cl_web_cars values ('${c1}','o','车次一','latest',30),('${c2}','o','车次二','separate',30),('${c3}','p','车次三','separate',30);
  insert into cl_web_claims values ('${k1}','${c1}','m',1,'ACTIVE','["A","B","未到货"]'),('${k2}','${c2}','m',1,'ACTIVE','["C"]'),('${k3}','${c3}','m',1,'ACTIVE','["D"]'),('${k4}','${c1}','n',2,'ACTIVE','["E"]');`);
- for(const name of ['c1','c2','c2-4','d1','d1-fix','d1-2','d1-3','d1-4-2','d2','d2','d2-1','d2-1'])await db.exec(sql(name));
+ for(const name of ['c1','c2','c2-4','d1','d1-fix','d1-2','d1-3','d1-4-2','d2','d2','d2-1','d2-1','d2-1-1','d2-1-1'])await db.exec(sql(name));
  await db.exec(`insert into cl_web_arrivals(id,car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at) values
  ('${a}','${c1}','${k1}','o','m','A','2025-01-05','2025-02-04'),
  ('${b}','${c1}','${k1}','o','m','B','2025-01-01','2025-02-04'),

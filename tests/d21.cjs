@@ -15,16 +15,25 @@ module.exports=async({user,rpc,db,id,arrive,rates,recipient,a,b,c,d,e})=>{
   await user('m');
   const first=await rpc('parcel.create',{...recipient,ids:[a],stockIds:[a,b,c],ruleRevision:mode==='quote'?0:1,
     expectedCents:mode==='quote'?null:mode==='free'?0:1250});
-  const initial=await member(); assert.equal(initial.addable.length,0);
+  const initial=await member(); assert.deepEqual(initial.addable.map(x=>x.id).sort(),[b,c].sort());
   const f=await arrive();
-  await db.exec(`reset role;update cl_web_arrivals set arrived_at=now()+interval '1 second' where id in ('${c}','${d}','${e}');set role authenticated`);
-  let s=await member();assert.deepEqual(s.addable.map(x=>x.id).sort(),[f,c].sort());
+  // The earlier cards stay at their original timestamps. Only f was registered later.
+  let s=await member();assert.deepEqual(s.addable.map(x=>x.id).sort(),[b,c,f].sort());
   if(mode==='unpaid'){
+   // A second parcel reserves a previously omitted card. Stale selections must fail atomically.
+   const other=await rpc('parcel.create',{...recipient,ids:[b],stockIds:[b,c,f],ruleRevision:1,expectedCents:1250});
+   const readOriginal=async()=> (await rpc('parcel.list',{view:'member'})).find(x=>x.id===first.id);
+   assert.deepEqual((await readOriginal()).addable.map(x=>x.id).sort(),[c,f].sort());
+   await reject(()=>append(s,[b,c],1350),/仅可追加/);
+   assert.equal((await readOriginal()).items.length,1);
+   await rpc('parcel.cancel',{id:other.id,revision:1,reason:'改为合邮'});
+   assert.deepEqual((await readOriginal()).addable.map(x=>x.id).sort(),[b,c,f].sort());
+   console.log('PASS D2.1.1 earlier cards, occupied card blocked, cancellation restores eligibility');
    await user('n');await reject(()=>append(s,[c],1300),/无权/);
    await user('o');await reject(()=>append(s,[c],1300),/车员/);
    await rpc('rules.save',{...rates,revision:1,remote_cents:2500,unit_cents:900});
    await user('m');
-   for(const x of [b,a,d,e])await reject(()=>append(s,[x],1300),/仅可追加/);
+   for(const x of [a,d,e])await reject(()=>append(s,[x],1300),/仅可追加/);
    await reject(()=>append(s,[c,c],1350),/重复/);
    await reject(()=>append(s,[],1250),/空选/);
    await reject(()=>append(s,[c],1250),/金额/);
@@ -32,7 +41,7 @@ module.exports=async({user,rpc,db,id,arrive,rates,recipient,a,b,c,d,e})=>{
    assert.deepEqual(await append(s,[c,f],1350,key),added);
    assert.equal(added.bill_id,first.bill_id);assert.equal(added.delta_cents,100);
    await reject(()=>append(s,[f],1300),/刷新/);
-   s=await member();assert.equal(s.items.length,3);assert.equal(s.charges.length,1);
+   s=await readOriginal();assert.equal(s.items.length,3);assert.equal(s.charges.length,1);
    assert.equal(s.charges[0].cents,1350);assert.equal(s.material,150);
    await reject(()=>append(s,[c],1400),/仅可追加/);
    await user('o');await reject(()=>rpc('parcel.pack',{id:s.id,revision:1,ids:[a]}),/刷新/);
@@ -57,7 +66,7 @@ module.exports=async({user,rpc,db,id,arrive,rates,recipient,a,b,c,d,e})=>{
    }else{
     await paid(diff.bill_id,100);await reject(()=>rpc('parcel.pack',{...ref,ids:[a]}),/逐张/);
     await rpc('parcel.pack',ref);s=await member();assert.equal(s.state,'PACKED');
-    await reject(()=>append(s,[f],1400),/打包/);
+    assert.deepEqual(s.addable,[]);await reject(()=>append(s,[b],1400),/打包/);
    }
   }else{
    if(mode==='flat')await paid(first.bill_id,1250);

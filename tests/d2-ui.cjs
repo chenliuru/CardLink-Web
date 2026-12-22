@@ -36,8 +36,23 @@ module.exports=async function d2UI(user,rpc,arrive){
   assert.match(q('.ship-left').textContent,/还有 2 张/);
   q('#ship-add-all').click();q('#ship-region').value='新疆';q('#ship-region').dispatchEvent(new w.Event('change'));
   assert.match(q('.ship-cost').textContent,/¥13.50/);
+  if(!arrive){q('#ship-add-all').click();assert.match(q('.ship-cost').textContent,/¥12.50/);}
   assert(q('#ship-recipient').readOnly&&q('#ship-phone').readOnly);assert.equal(q('#ship-address').value,'模拟街道一号');
   await click('提交发货申请');await until(()=>!w.busy());
+  if(!arrive){
+   assert.match(q('.ship-offer').textContent,/还有 2 张可一起寄/);
+   await click('追加小卡');
+   assert.match(q('dialog').textContent,/全选可追加的 2 张/);
+   assert.doesNotMatch(q('dialog').textContent,/新到货/);
+   q('dialog .ship-check input').click();
+   assert.match(q('.ship-reprice').textContent,/¥12.50 → ¥13.50/);
+   await click('确认追加');await until(()=>!w.busy());
+   assert.equal(q('.ship-offer'),null);assert.equal(d.querySelectorAll('.ship-added').length,2);
+   const orders=await rpc('parcel.list',{view:'member'});
+   assert.equal(orders.length,1);assert.equal(orders[0].charges.length,1);
+   assert.equal(orders[0].charges[0].cents,1350);
+   console.log('PASS D2.1.1 UI: submit one, append two previously omitted across cars, same parcel and single bill');
+  }
   assert.match(d.body.textContent,/待补邮/);await click('去补邮');await until(()=>!w.busy());
   assert.doesNotMatch(d.body.textContent,/查看车主收款信息|加入合并付款|上传付款凭证/);
   await click('模拟补邮');await click('提交模拟凭证');await until(()=>!w.busy());

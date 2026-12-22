@@ -80,7 +80,7 @@ async function shipRequest(ids){
  const ok=await askDialog({title:'确认合邮申请',message:'车主：'+cards[0].owner_name+'。请核对卡片与收件信息，内测不进行真实付款或寄送。',
   summary:el('div',{},el('strong',{},'已选 '+selected.length+' 张'),lines(selected),
    left.length?el('div',{class:'ship-left'},el('strong',{},'同一车主还有 '+left.length+' 张未选'),lines(left),
-    el('label',{class:'ship-check'},include,'全部加入这个包裹'),el('small',{},'不勾选则继续囤货，也可以返回修改选择。')):null,
+    el('label',{class:'ship-check'},include,'全部加入这个包裹'),el('small',{},'不勾选可继续囤货，打包前也能在“我的发货单”里追加。')):null,
    fields.nodes,costBox),validate:fields.validate,confirmLabel:'提交发货申请'});
  if(!ok)return;
  const address=fields.read(),order=await shipRpc('parcel.create',{...address,ids:items().map(x=>x.id),stockIds,
@@ -134,7 +134,7 @@ async function appendCards(s,refresh){
  choices.forEach(c=>c.addEventListener('change',update));
  all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});update();
  const ok=await askDialog({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，确认后将合并打包。',
-  summary:el('div',{},el('label',{class:'ship-check'},all,'全选新到货的 '+choices.length+' 张'),
+  summary:el('div',{},el('label',{class:'ship-check'},all,'全选可追加的 '+choices.length+' 张'),
    s.addable.map((x,i)=>el('label',{class:'ship-check ship-stock'},choices[i],el('span',{},shipLine(x),el('small',{},'到货 '+formatTime(x.arrived_at))))),preview),
   validate:()=>ids().length?'':'请至少选择一张小卡。',confirmLabel:'确认追加'});
  if(!ok)return;
@@ -216,7 +216,7 @@ function parcelCard(s,view,settings){
   s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason+(hasPaid?'。已收费用请私下处理。':'')):null,
   state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 发货')):null,
   multiple?el('div',{class:'ship-charges'},charges.map(billAction)):null,
-  !owner&&s.addable?.length?el('div',{class:'ship-offer'},el('strong',{},'新到货 '+s.addable.length+' 张，可一起寄'),
+  !owner&&s.addable?.length?el('div',{class:'ship-offer'},el('strong',{},'还有 '+s.addable.length+' 张可一起寄'),
     button('追加小卡',()=>appendCards(s,refresh),'quiet')):null,
   el('div',{class:'ship-actions'},
    owner&&state==='QUOTE'?button(settings.rule?'按规则生成补邮单':'设置合邮计费',settings.rule?issue:setShipRules,'primary'):null,
