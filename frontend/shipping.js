@@ -115,6 +115,40 @@ function stockSection(cards){
  return el('section',{class:'share-area ship-group'},el('div',{class:'car-line'},el('h2',{},cards[0].owner_name),
    el('label',{class:'ship-check'},setAll,'全选 '+cards.length+' 张')),el('p',{class:'bill-meta'},cars.length+' 个车次 · 可合并为一个包裹'),sections,apply);
 }
+function shippingCredit(charges){
+ return charges.reduce((sum,b)=>sum+(b.credit||0),0);
+}
+async function removeCards(s,refresh){
+ const checks=s.items.map(x=>el('input',{type:'checkbox',value:x.id}));
+ const selected=()=>checks.filter(x=>x.checked).map(x=>x.value);
+ const preview=el('div',{class:'ship-cost ship-reprice','aria-live':'polite'});
+ const before=s.postage+s.material;
+ const total=()=>s.bill_id?before-selected().length*s.add_unit:null;
+ const keepOne='发货单至少保留一张小卡。如需全部移除，请取消发货单或联系车主。';
+ const update=()=>{
+  const count=selected().length,left=s.items.length-count;
+  preview.replaceChildren(el('strong',{},'移回囤货 '+count+' 张 · 本单保留 '+left+' 张'));
+  if(!left){preview.append(el('p',{class:'action-error'},keepOne));return;}
+  if(!s.bill_id){preview.append(el('small',{},'尚未出账，设置邮费后按保留的小卡计费。'));return;}
+  const delta=before-total();
+  preview.append(el('div',{class:'car-line'},el('span',{},'包裹合计 '+cash(before)+' → '+cash(total())),
+    el('strong',{},delta?'减少 '+cash(delta):'费用不变')),
+    el('small',{},'邮费 '+cash(s.postage)+' 不变，包材费 '+cash(s.material-delta)+'。'));
+  if(!delta)return;
+  const open=s.charges.filter(x=>['UNPAID','REJECTED'].includes(x.status)).reduce((sum,x)=>sum+x.cents,0);
+  if(open)preview.append(el('small',{},'未付金额减少 '+cash(Math.min(delta,open))+'。'));
+  if(delta>open)preview.append(el('small',{},'保留原凭证，新增 '+cash(delta-open)+' 差额待核对。系统不会自动退款。'));
+ };
+ checks.forEach(c=>c.addEventListener('change',update));update();
+ const ok=await askDialog({title:'移除小卡',message:'选择要放回囤货的小卡。到货时间和囤货期限保留，打包前还能重新追加。',
+  summary:el('div',{},el('strong',{},s.owner_name+' · 发货单 '+s.id.slice(0,8)),
+   s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],shipLine(x))),preview),
+  validate:()=>!selected().length?'请勾选要移回囤货的小卡。':selected().length===s.items.length?keepOne:'',confirmLabel:'确认移除'});
+ if(!ok)return;
+ const ids=selected();
+ const result=await shipRpc('parcel.remove',{id:s.id,revision:s.revision,ids,charges:s.charges,expectedCents:total(),commandId:crypto.randomUUID()});
+ await refresh();tell('已将 '+ids.length+' 张小卡移回囤货。'+(result.total_cents==null?'等待车主设置邮费。':result.delta_cents?'补邮合计 '+cash(result.total_cents)+'。':'费用不变。'));
+}
 async function appendCards(s,refresh){
  const choices=s.addable.map(x=>el('input',{type:'checkbox',value:x.id}));
  const all=el('input',{type:'checkbox'}),preview=el('div',{class:'ship-cost ship-reprice','aria-live':'polite'});
@@ -129,7 +163,9 @@ async function appendCards(s,refresh){
   preview.append(el('div',{class:'car-line'},el('span',{},'包裹合计 '+cash(s.postage+s.material)+' → '+cash(total())),
    el('strong',{},delta?'增加 '+cash(delta):'费用不变')),
    el('small',{},'邮费 '+cash(s.postage)+' 不变。'+(s.add_unit?'每张包材 '+cash(s.add_unit)+'。':'追加不增加包材费。')));
-  if(delta)preview.append(el('small',{},adjust?'新增费用计入未结清的补邮单。':'保留原账单和凭证，仅另出 '+cash(delta)+' 差额单。'));
+  const offset=Math.min(shippingCredit(s.charges),delta);
+  if(offset)preview.append(el('small',{},'先抵扣本单尚未处理的差额 '+cash(offset)+'。'));
+  if(delta>offset)preview.append(el('small',{},adjust?'新增费用计入未结清的补邮单。':'保留原账单和凭证，仅补 '+cash(delta-offset)+'。'));
  };
  choices.forEach(c=>c.addEventListener('change',update));
  all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});update();
@@ -139,7 +175,7 @@ async function appendCards(s,refresh){
   validate:()=>ids().length?'':'请至少选择一张小卡。',confirmLabel:'确认追加'});
  if(!ok)return;
  const result=await shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,expectedCents:total(),commandId:crypto.randomUUID()});
- await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.delta_cents?'补邮增加 '+cash(result.delta_cents)+'。':'费用不变。'));
+ await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.delta_cents?'包裹合计 '+cash(result.total_cents)+'。':'费用不变。'));
 }
 function shipStatus(s){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
@@ -203,7 +239,7 @@ function parcelCard(s,view,settings){
   const label=review?'补邮核款':pay?(idx?'补差额':'去补邮'):'查看补邮单';
   const action=button(label,()=>openBill(b.id),review||pay?'primary':'quiet');
   if(!multiple)return action;
-  return el('div',{class:'car-line ship-charge'},el('span',{},(idx?'差额单 '+idx:'原补邮单')+' · '+cash(b.cents),el('small',{},billStatus[b.status])),action);
+  return el('div',{class:'car-line ship-charge'},el('span',{},(idx?'差额单 '+idx:'原补邮单')+' · '+cash(b.cents),el('small',{},billStatus[b.status]+(b.credit?' · 差额 '+cash(b.credit):''))),action);
  };
  const canCancel=live&&s.bill_status!=='PENDING_REVIEW'&&(owner||state!=='PACKED'&&!hasPaid);
  return el('article',{class:'share-area ship-parcel'},
@@ -215,6 +251,9 @@ function parcelCard(s,view,settings){
    state==='QUOTE'?el('p',{},owner?'先设置合邮计费规则，再为本单出账。':'等待车主设置合邮计费规则。'):null,
   s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason+(hasPaid?'。已收费用请私下处理。':'')):null,
   state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 发货')):null,
+  state!=='CANCELLED'&&shippingCredit(charges)?el('div',{class:'bill-warning'},'移除小卡后有 '+cash(shippingCredit(charges))+' 差额待处理。'+
+    (charges.some(x=>x.credit&&x.status==='PENDING_REVIEW')?'待核款凭证按原金额保留，驳回后按新金额重提。':'')+
+    (owner?'请在对应补邮单核对并标记处理结果。':'请与车主核对。')+'系统不会自动退款。'):null,
   multiple?el('div',{class:'ship-charges'},charges.map(billAction)):null,
   !owner&&s.addable?.length?el('div',{class:'ship-offer'},el('strong',{},'还有 '+s.addable.length+' 张可一起寄'),
     button('追加小卡',()=>appendCards(s,refresh),'quiet')):null,
@@ -224,6 +263,7 @@ function parcelCard(s,view,settings){
    owner&&state==='PACKED'?button('登记发货',send,'primary'):null,
    owner&&state==='SHIPPED'?button('更正物流',send,'quiet'):null,
    !multiple&&s.bill_id?billAction(charges[0]||{id:s.bill_id,status:s.bill_status},0):null,
+   !owner&&s.can_edit_cards&&s.items.length>1?button('移除小卡',()=>removeCards(s,refresh),'quiet'):null,
    state!=='CANCELLED'?button('收件信息',()=>address(false),'quiet'):null,
    live&&(owner||state!=='PACKED')?button('修改地址',()=>address(true),'quiet'):null,
    canCancel?button('取消发货单',cancel,'quiet'):null));

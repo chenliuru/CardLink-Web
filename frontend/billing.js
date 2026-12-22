@@ -11,7 +11,7 @@ async function c24Rpc(action,p={}){
  return r.data;
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
-const billEventNames={POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
+const billEventNames={POSTAGE_REMOVED:'移除小卡',POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
 const billActive=b=>['UNPAID','REJECTED','PENDING_REVIEW','PAID'].includes(b.status);
 const billTotals=bills=>({
@@ -49,8 +49,15 @@ function billCard(b,view,refresh){
   await billRpc('bills.extend',{billId:b.id,dueAt:dt.toISOString(),note,commandId:crypto.randomUUID()});await refresh();tell('已更新付款截止时间。');
  };
  const resolveAction=async()=>{
-  const note=await askDialog({title:'私下处理完成',message:'仅记录已与车员沟通处理，不记录或执行真实退款金额。原账单和付款记录不变。',reasonLabel:'处理说明',confirmLabel:'确认处理完成'});
-  if(note===null)return;await billRpc('bills.resolveCancellation',{billId:b.id,note,commandId:crypto.randomUUID()});await refresh();tell('已保留私下处理记录。');
+  const ref={billId:b.id,expectedCents:b.active_cents};
+  const snapshot=shipping?await shipRpc('adjustment.get',ref):null;
+  const detail=snapshot?(snapshot.cancelled?'这份发货单已取消，请核对已收费用。':'本笔有 '+cash(snapshot.credit)+' 差额。标记完成后，后续追加不会再抵扣这笔差额。'):'';
+  const note=await askDialog({title:'私下处理完成',message:detail+'请确认已与车员沟通并处理完成。系统保留原付款记录，不执行真实退款。',reasonLabel:'处理说明',confirmLabel:'确认处理完成'});
+  if(note===null)return;
+  const payload={...ref,note,commandId:crypto.randomUUID()};
+  if(shipping)await shipRpc('adjustment.resolve',{...payload,snapshot});
+  else await billRpc('bills.resolveCancellation',payload);
+  await refresh();tell('已保留私下处理记录。');
  };
  const proofs=b.proofs||[], pending=proofs.find(p=>p.status==='PENDING');
  const submitProof=async()=>{
@@ -96,12 +103,12 @@ function billCard(b,view,refresh){
   el('div',{class:'car-line'},el('strong',{},b.kind==='SHIPPING'?b.title:b.car_title+' · '+b.title),el('span',{class:'tag bill-state '+(b.status==='PAID'?'bill-paid':'')},billStatus[b.status]||b.status)),
   el('div',{class:'bill-meta'},(owner?'车员：'+b.member_name:'车主：'+b.owner_name)+' · '+b.id.slice(0,8)),
   el('div',{class:'car-line bill-amount'},el('span',{},'有效账单金额'),el('strong',{},cash(b.active_cents))),
-  b.active_cents!==b.original_cents?el('p',{class:'bill-meta'},'原账单 '+cash(b.original_cents)+' · 取消记录保留'):null,
+  b.active_cents!==b.original_cents?el('p',{class:'bill-meta'},shipping?'金额变动详见处理记录':'原账单 '+cash(b.original_cents)+' · 取消记录保留'):null,
   b.confirmed_at?el('p',{class:'bill-meta'},'历史确认 '+cash(b.confirmed_cents)+' · '+formatTime(b.confirmed_at)):null,
   billLines(b.lines||[]),
   el('p',{class:'bill-meta'},'付款截止：'+formatTime(b.due_at),b.overdue?el('span',{class:'tag bill-overdue'},'逾期'):null),
   b.instruction?el('p',{class:'description bill-instructions'},'付款说明：'+b.instruction):null,
-  b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
+  b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},shipping?'补邮单有变动，请核对当前金额和原付款记录。系统不会自动退款。':'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
   proofBox,
   owner?el('div',{class:'bill-actions'},pending&&b.status==='PENDING_REVIEW'?button('核款通过',()=>reviewProof('APPROVED'),'primary'):null,pending&&b.status==='PENDING_REVIEW'?button('驳回凭证',()=>reviewProof('REJECTED'),'quiet'):null,billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,!shipping&&billOpen(b)?button('创建补款',()=>createExtraBill(b,refresh),'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
   !owner?el('div',{class:'bill-actions'},canViewPayment?button('查看车主收款信息',viewPayment,'quiet'):null,!shipping&&billOpen(b)?el('label',{class:'consent'},el('input',{type:'checkbox',class:'batch-bill-choice','data-bill-id':b.id}), '加入合并付款'):null,billOpen(b)?button(shipping?'模拟补邮':b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',submitProof,'primary'):null):null,
