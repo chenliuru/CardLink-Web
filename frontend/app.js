@@ -117,9 +117,28 @@ function homeMessages(messages){
  const box=el('section',{class:'share-area home-messages','aria-label':'消息'});
  // Several rows can be read quickly. Refill only after the last write finishes.
  const pending=new Set();
- let current=messages,revision=0;
+ let current=messages,revision=0,readingAll=false;
+ async function markAll(){
+  if(readingAll||pending.size||!current.length)return;
+  readingAll=true;
+  const version=++revision;
+  render();
+  try{
+   const result=await c24Rpc('notifications.readAll',{commandId:crypto.randomUUID()});
+   current=[];
+   if(box.isConnected)tell(result.marked?'已将 '+result.marked+' 条消息标记为已读。':'暂无未读消息。');
+  }catch(error){
+   if(box.isConnected)tell(error.message||'全部已读操作失败，请重试。');
+   return;
+  }finally{
+   readingAll=false;
+   if(box.isConnected)render();
+  }
+  // A message received after the update should remain visible.
+  await refill(version);
+ }
  async function markRead(n){
-  if(pending.has(n.id))return;
+  if(readingAll||pending.has(n.id))return;
   pending.add(n.id);revision++;render();
   try{
    await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});
@@ -130,8 +149,9 @@ function homeMessages(messages){
   pending.delete(n.id);
   if(!box.isConnected)return;
   render();
-  if(pending.size)return;
-  const version=revision;
+  if(!pending.size)await refill(revision);
+ }
+ async function refill(version){
   try{
    const next=await unreadMessages();
    if(box.isConnected&&revision===version){current=next;render();}
@@ -142,10 +162,13 @@ function homeMessages(messages){
  function render(){
   const rows=current.filter(n=>!pending.has(n.id));
   box.hidden=!rows.length;
-  box.setAttribute('aria-busy',String(pending.size>0));
-  box.replaceChildren(el('h2',{},'消息'),...rows.map(n=>
+  const busy=readingAll||pending.size>0;
+  box.setAttribute('aria-busy',String(busy));
+  const all=el('button',{type:'button',class:'quiet read-all',disabled:busy,onClick:markAll,
+   title:'标记当前账号的全部未读消息，包括未展示的消息'},readingAll?'标记中…':'全部已读');
+  box.replaceChildren(el('div',{class:'car-line'},el('h2',{},'消息'),all),...rows.map(n=>
    el('div',{class:'status'},el('span',{},notificationNames[n.kind]||n.kind),
-    el('small',{},formatTime(n.created_at)),el('button',{type:'button',class:'quiet',onClick:()=>markRead(n)},'标记已读'))));
+    el('small',{},formatTime(n.created_at)),el('button',{type:'button',class:'quiet',disabled:readingAll,onClick:()=>markRead(n)},'标记已读'))));
  }
  render();
  return box;
