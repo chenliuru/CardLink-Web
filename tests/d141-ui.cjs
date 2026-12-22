@@ -72,6 +72,38 @@ async function main(){
  model.is_owner=false;await w.draw();
  assert(!q('.d1-progress-actions'));await click('查看下单截图');assert.equal(q('dialog img').src,image);
  await click('关闭');
+ const event=(stage,id,day,active=true)=>({id,stage,created_at:'2026-12-'+day+'T00:00:00Z',note:id,active});
+ const history=[
+  event('ARRIVED','撤回的全部到货',20,false),
+  event('IN_TRANSIT','运输更新',17),
+  event('ORDERED','有效订单',12),
+  {...event('ORDERED','作废凭证',13,false),order_proof:{id:'old'}},
+  event('IN_TRANSIT','运输旧记录',14),
+  event('PARTIAL_ARRIVED','首次撤回',18,false),
+  event('PARTIAL_ARRIVED','再次撤回',19,false),
+  event('CLOSED','旧版结束节点',21)
+ ];
+ const labels=()=>Array.from(d.querySelectorAll('.d1-timeline-item .tag'),n=>n.textContent);
+ for(const is_owner of [true,false]){
+  Object.assign(model,{events:history,current_stage:'IN_TRANSIT',current_event_id:'运输更新',is_owner});
+  await w.draw();
+  assert.deepEqual(labels(),['已下单','当前 · 运输中']);
+  assert.equal(d.querySelectorAll('.d1-timeline [aria-current=step]').length,1);
+  assert.match(q('.d1-timeline').textContent,/运输更新/);
+  assert.doesNotMatch(q('.d1-timeline').textContent,/撤回|作废|旧记录|旧版|查看下单截图/);
+  assert.equal(Boolean(q('.d1-progress-actions')),is_owner);
+  model.events=[...history,event('PARTIAL_ARRIVED','重新登记',21)];
+  model.current_stage='PARTIAL_ARRIVED';model.current_event_id='重新登记';
+  await w.draw();assert.deepEqual(labels(),['已下单','运输中','当前 · 部分到货']);
+  model.events=[...history,event('ARRIVED','直接到齐',22)];
+  model.current_stage='ARRIVED';model.current_event_id='直接到齐';
+  await w.draw();assert.deepEqual(labels(),['已下单','运输中','当前 · 全部到货']);
+  model.events=history.map(e=>({...e,active:false}));
+  model.current_stage=null;model.current_event_id=null;
+  await w.draw();assert.equal(labels().length,0);
+  assert.match(d.body.textContent,/暂无采购进度/);
+ }
+ console.log('PASS owner and member timelines hide withdrawn events, preserve current step and handle re-entry, direct arrival and empty history');
  console.log('PASS required proof, image race, transit, partial selection, direct arrival, terminal UI, undo and participant view');
 }
 main().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>w.close());

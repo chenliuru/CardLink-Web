@@ -147,13 +147,33 @@ async function markArrival(carId,row){
  tell('已记录到货。');
  await fulfillmentPage(carId);
 }
+function fulfillmentTimeline({events=[],current_stage,current_event_id}){
+ // Only the display is deduplicated. Undo still uses the full server response.
+ const latest=new Map();
+ for(const e of events||[]){
+  if(e.active===false||!d1StageOrder.includes(e.stage))continue;
+  const previous=latest.get(e.stage);
+  if(current_event_id&&previous?.id===current_event_id)continue;
+  if(!previous||(current_event_id&&e.id===current_event_id)||Date.parse(e.created_at)>=Date.parse(previous.created_at)){
+   latest.set(e.stage,e);
+  }
+ }
+ const visible=d1StageOrder.map(stage=>latest.get(stage)).filter(Boolean);
+ if(!visible.length)return el('p',{class:'empty'},'暂无采购进度。');
+ const current=latest.get(current_stage)||visible[visible.length-1];
+ return el('div',{class:'d1-timeline'},...visible.map(e=>
+  el('div',{class:'d1-timeline-item','aria-current':e===current?'step':null},
+   el('span',{class:'tag'},(e===current?'当前 · ':'')+d1StageNames[e.stage]),
+   el('small',{},formatTime(e.created_at)),
+   e.note?el('p',{},e.note):null,
+   e.order_proof?button('查看下单截图',()=>viewOrderProof(e.order_proof.id),'quiet'):null)
+ ));
+}
 async function fulfillmentPage(carId){
  setPageMode('app');
  const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
  const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
- const timelineEvents=[]; const seenStages=new Set();
- for(const e of (data.events||[]).filter(e=>e.stage!=='CLOSED').slice().sort((a,b)=>d1StageOrder.indexOf(a.stage)-d1StageOrder.indexOf(b.stage)||Date.parse(a.created_at)-Date.parse(b.created_at))){if(e.active===false){timelineEvents.push(e);continue;}if(!seenStages.has(e.stage)){seenStages.add(e.stage);timelineEvents.push(e);}}
- const timeline=timelineEvents.length?el('div',{class:'d1-timeline'},...timelineEvents.map(e=>el('div',{class:'d1-timeline-item'},el('span',{class:'tag'},e.active===false?'已撤回 · '+(d1StageNames[e.stage]||e.stage):(d1StageNames[e.stage]||e.stage)),el('small',{},formatTime(e.created_at)),e.note?el('p',{},e.note):null,e.order_proof?button('查看下单截图',()=>viewOrderProof(e.order_proof.id),'quiet'):null))):el('p',{class:'empty'},'还没有采购进度记录。');
+ const timeline=fulfillmentTimeline(data);
  const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{
   const arrival=row.arrival;
   return el('div',{class:'d1-arrival-row'},el('div',{},el('strong',{},'第'+row.claim.set_no+'套 · '+row.member),el('small',{},row.claim.user_name||'参与者'),arrival?el('p',{class:'bill-meta'},'到货 '+formatTime(arrival.arrived_at)+' · '+d1FormatDue(arrival.storage_due_at)):el('p',{class:'bill-meta'},'尚未登记到货')),owner&&!arrival&&['PARTIAL_ARRIVED','ARRIVED'].includes(data.current_stage)?button('标记到货',()=>markArrival(carId,row),'quiet'):arrival?el('span',{class:'tag'},arrival.status==='SHIPPED'?'已发货':'已入仓'):null);
