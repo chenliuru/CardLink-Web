@@ -15,8 +15,10 @@ test('C1 UI metrics exclude cancelled liabilities and distinguish historical con
  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("billTotals(bills)",Object.assign(ctx,{bills})))),{due:600,confirmed:1200,active:1200,pending:1});
 });
 test('C1 client retains car detail and adds role scoped bill pages without payment provider',()=>{
- assert.ok(app.includes("button('我的账单',()=>billsPage('member'))"));
- assert.ok(app.includes("button('核款工作台',()=>billsPage('owner'))"));
+ const nav=read('frontend/navigation.js');
+ assert.match(nav,/\['bill',owner\?'核款':'我的账单',\(\)=>billsPage\(view\)\]/);
+ assert.match(nav,/\['账单','我的账单',.*?=>billsPage\('member'\)/);
+ assert.match(nav,/\['车主管理','核款工作台',.*?=>billsPage\('owner'\)/);
  assert.ok(app.includes('billingCarControls(c,byMember)'));
  assert.ok(app.includes("billRpc('sets.lock'"));
  assert.doesNotMatch(billing,/billingIssuePage|billRpc\('bills\.issue/);

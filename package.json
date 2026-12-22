@@ -6,6 +6,8 @@
   "name": "cardlink-d2-checks",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.cjs && node tests/d141-integration.cjs && node tests/d141-ui.cjs && node tests/d2-integration.cjs"
+    "test": "node scripts/release.cjs test",
+    "sync": "node scripts/release.cjs sync",
+    "release:package": "node scripts/release.cjs pack"
   }
 }

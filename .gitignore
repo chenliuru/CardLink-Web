@@ -8,3 +8,9 @@ node_modules/
 *.log
 project.private.config.json
 .openai/
+
+*.out
+*.dump
+*.bak
+*.p12
+*.sqlite
