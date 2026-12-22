@@ -11,3 +11,7 @@ D2.7.1 在 D2.7 的首次收货更新中插入 SHIP_RECEIVED 消息，并更新 
 使用 npm ci 和 npm test 运行回归测试。tests/d235.cjs 覆盖界面到本地数据库的收货、通知、跳转与自动已读。tests/d271.cjs 另外覆盖同一账号的两个身份。日志见 cardlink-test.out。内测继续使用模拟地址和模拟付款。
 
 升级顺序为 backend/cardlink-web-d2-7-1-preview.sql 预演和自动回滚，backend/cardlink-web-d2-7-1.sql 原子更新，最后部署 cardlink-d271-static.zip 到原 /web-c2/。两个数据库函数在同一事务中更新，重复执行正式脚本会识别已安装版本。
+
+## 原内测站的单笔历史补发
+
+经确认，内测站在升级前已有一笔收货记录。网页部署完成后使用 backend/cardlink-web-d2-7-1-history.sql 给这笔最早确认的包裹补发一条车主提醒。脚本保留原收货时间，按车主和完整发货单编号去重，不会重置已读状态。此脚本只供原内测站该次补发，其他环境升级时无需执行。tests/d2-integration.cjs 验证历史收货提醒归属、重复执行和已读保护。

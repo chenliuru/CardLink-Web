@@ -146,5 +146,22 @@ async function main(current=false){
  assert.equal((await rpc('parcel.pendingReceipt')).count,0);
  assert((await list('member')).find(x=>x.id===sent.id).received_at);
  console.log('PASS D2.7 preflight rollback, unmodified historical shipments, confirmed pre-upgrade parcel');
+ const afterReceipt=await list('member');
+ await db.exec('reset role');
+ for(const name of ['d2-3-3','d2-3-4','d2-5','d2-7-1-preview','d2-7-1','d2-7-1-history','d2-7-1-history'])await db.exec(sql(name));
+ const countNotices=async()=>(await db.query("select count(*)::int as total from cl_web_notifications where kind='SHIP_RECEIVED'")).rows[0].total;
+ assert.equal(await countNotices(),1);
+ await db.exec('set role authenticated');
+ assert.deepEqual(await list('member'),afterReceipt);
+ await user('o');
+ const event=(await rpc('notifications.listRole',{view:'owner'},'cl_web_c24')).rows.find(x=>x.kind==='SHIP_RECEIVED');
+ assert.equal(event.payload.parcel_id,sent.id);
+ assert.equal(event.created_at,afterReceipt.find(x=>x.id===sent.id).received_at);
+ assert((await list('owner')).find(x=>x.id===event.payload.parcel_id).received_at);
+ assert.equal((await rpc('notifications.read',{view:'owner',notificationId:event.id},'cl_web_c24')).marked,1);
+ await db.exec('reset role');await db.exec(sql('d2-7-1-history'));
+ assert.equal(await countNotices(),1);
+ assert((await db.query("select read_at from cl_web_notifications where kind='SHIP_RECEIVED'")).rows[0].read_at);
+ console.log('PASS D2.7.1 historical receipt once, correct owner and completed parcel, original timestamp, retry preserves read');
 }
 main().then(async()=>{await db.close();db=new PGlite();await main(true)}).catch(e=>{console.error(e.message,e.where,e.detail,e.stack);process.exitCode=1}).finally(()=>db.close());
