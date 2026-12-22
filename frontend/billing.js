@@ -188,13 +188,13 @@ async function viewOwnerPaymentForCar(car){
 async function paymentSettingsPage(){
  setPageMode('app');
  const current=await c24Rpc('payment.get',{ownerUid:me.uid});
- setMainArea('bill');route();
+ setMainArea('bill','owner');route();
  const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如：微信转账 备注卡Link'});
  const note=textArea('payment-note',current.note||'',1000);
  const file=el('input',{id:'payment-image',type:'file',accept:'image/jpeg,image/png,image/webp'});
  const preview=el('div',{class:'image-preview'},current.image?el('img',{src:current.image,alt:'当前收款码',class:'bill-proof-image'}):null);
  file.addEventListener('change',async()=>{if(!file.files?.[0])return;preview.textContent='正在处理图片…';const image=await imageData(file.files[0],1200);preview.replaceChildren(el('img',{src:image,alt:'待保存收款码',class:'bill-proof-image'}));preview.dataset.image=image;});
- panel(button('‹ 我的车次',home,'quiet'),el('h1',{},'收款信息'),el('p',{},'收款信息仅展示给你车次中的参与者。请勿上传银行卡密码等敏感信息。'),...field('收款方式标签',label),...field('补充说明',note),...field('收款码图片（JPEG）',file),preview,button('保存收款信息',async()=>{const image=preview.dataset.image||current.image||'';await c24Rpc('payment.save',{label:label.value,note:note.value,image,commandId:crypto.randomUUID()});tell('收款信息已保存。');await paymentSettingsPage();},'primary'),button('清除收款信息',async()=>{if(!await askDialog({title:'清除收款信息',message:'参与者将无法继续查看你的收款码。',confirmLabel:'确认清除',danger:true}))return;await c24Rpc('payment.clear',{commandId:crypto.randomUUID()});await paymentSettingsPage();},'quiet'));
+ panel(button('‹ 车次管理',home,'quiet'),el('h1',{},'收款信息'),el('p',{},'收款信息仅展示给你车次中的参与者。请勿上传银行卡密码等敏感信息。'),...field('收款方式标签',label),...field('补充说明',note),...field('收款码图片（JPEG）',file),preview,button('保存收款信息',async()=>{const image=preview.dataset.image||current.image||'';await c24Rpc('payment.save',{label:label.value,note:note.value,image,commandId:crypto.randomUUID()});tell('收款信息已保存。');await paymentSettingsPage();},'primary'),button('清除收款信息',async()=>{if(!await askDialog({title:'清除收款信息',message:'参与者将无法继续查看你的收款码。',confirmLabel:'确认清除',danger:true}))return;await c24Rpc('payment.clear',{commandId:crypto.randomUUID()});await paymentSettingsPage();},'quiet'));
 }
 async function submitBatch(list,refresh,scope=null){
  const ids=[...(scope||root).querySelectorAll('.batch-bill-choice:checked')].map(x=>x.dataset.billId);
@@ -259,7 +259,7 @@ async function messageBillPage(n,view){
  if(holder.querySelectorAll('.batch-bill-choice').length>=2)
   holder.append(button('合并付款',()=>submitBatch(items,refresh,holder),'primary'));
  const title=grouped?'合并付款详情':items[0].kind==='SHIPPING'?'合邮补邮单':'账单详情';
- setMainArea('bill');messageDetail(title,'全部账单',()=>billsPage(view),refresh,holder);
+ setMainArea('bill',view);messageDetail(title,'全部账单',()=>billsPage(view),refresh,holder);
 }
 function orderRow(head,sub,amount,status,style,body,open=false){
  return el('details',{class:'order-row',open},el('summary',{},
@@ -340,11 +340,11 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
   merge.disabled=checked.length<2;merge.textContent=checked.length?'合并付款 · 已选 '+checked.length+' 笔':'勾选至少两笔账单合并付款';
  });
  search.addEventListener('input',render);filter.addEventListener('change',render);
- setMainArea('bill');route(carId);
- const views=sectionTabs([['member','我的账单'],['owner','车主核款']],view,k=>billsPage(k),'账单身份');
+ setMainArea('bill',view);route(carId);
+
  panel(carId?button('‹ 返回车次',()=>detail(carId),'quiet'):null,
-  pageTitle(carId?'车次账单':'账单',refresh,owner?button('设置收款信息',paymentSettingsPage,'quiet'):null),
-  carId?null:views,el('div',{class:'order-tools'},quick,summary),
+  pageTitle(carId?'车次账单':owner?'核款工作台':'我的账单',refresh,owner?button('设置收款信息',paymentSettingsPage,'quiet'):null),
+  el('div',{class:'order-tools'},quick,summary),
   el('div',{class:'bill-filter'},el('div',{class:'search-field'},icon('find'),search),filter),
   batchBox,holder,merge,el('p',{class:'fine-print'},'仅记录核款结果，不提供线上支付或自动退款。'));
  render();

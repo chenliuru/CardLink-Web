@@ -172,7 +172,7 @@ function fulfillmentTimeline({events=[],current_stage,current_event_id}){
 async function fulfillmentPage(carId){
  setPageMode('app');
  const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
- setMainArea('car');
+ setMainArea('car',data.is_owner?'owner':'member');
  const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
  const timeline=fulfillmentTimeline(data);
  const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{

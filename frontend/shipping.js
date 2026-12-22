@@ -292,7 +292,7 @@ async function messageParcelPage(id,views,fee=false){
   const refresh=()=>messageParcelPage(id,[view]);
   const card=parcelCard(s,view,settings,refresh);
   card.querySelector('.ship-manifest').open=true;
-  setMainArea('ship');messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);
+  setMainArea('ship',view);messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);
   return;
  }
  throw Error('找不到对应的发货单，或你已无权查看。');
@@ -391,11 +391,11 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    canCancel?button('取消发货单',cancel,'quiet'):null));
 }
 async function shippingPage(view='stock'){
- setPageMode('app');route();
+ setPageMode('app');
  const owner=view==='owner',storage=view==='stock';
  const [data,settings]=await Promise.all([storage?shipRpc('stock.list'):shipRpc('parcel.list',{view}),storage?null:shipRpc('rules.get')]);
- setMainArea('ship');
- const nav=sectionTabs([['stock','我的囤货'],['member','我的发货单'],['owner','车主发货']],view,shippingPage,'囤货与发货分类');
+ route();setMainArea('ship',owner?'owner':'member');
+ const nav=owner?null:sectionTabs([['stock','我的囤货'],['member','我的发货单']],view,shippingPage,'囤货与发货分类');
  const content=[];
  if(storage){
   content.push(el('p',{class:'ship-intro'},'已到货 '+data.length+' 张可申请发货。同一车主的不同车次可以合邮，到期后仍可申请。'));
@@ -427,7 +427,7 @@ async function shippingPage(view='stock'){
    content.push(el('div',{class:'bill-filter'},el('div',{class:'search-field'},icon('find'),search),filter),holder);
   }
  }
- panel(pageTitle('囤货与发货',()=>shippingPage(view)),nav,content);
+ panel(pageTitle(owner?'发货管理':'囤货与发货',()=>shippingPage(view)),nav,content);
  if(storage)loadCarThumbnails();
  window.scrollTo(0,0);
 }

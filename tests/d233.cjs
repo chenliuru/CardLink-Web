@@ -4,7 +4,7 @@ module.exports=async({db,rpc,id,user})=>{
  const read=file=>fs.readFileSync(__dirname+'/../frontend/'+file,'utf8');
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
  const w=dom.window,d=w.document;
- const call=(action,p={})=>rpc('notifications.'+action,p,'cl_web_c24');
+ const call=(action,p={})=>rpc('notifications.'+action,{view:'member',...p},'cl_web_c24');
  const rows=()=>Array.from(d.querySelectorAll('.home-messages .status span'),n=>n.textContent);
  const mark=()=>d.querySelector('.home-messages .status button').click();
  const wait=async(test)=>{for(let n=0;n<300&&!test();n++)await new Promise(resolve=>setTimeout(resolve,4));assert(test())};

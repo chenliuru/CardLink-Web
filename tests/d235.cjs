@@ -28,7 +28,8 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   assert(!w.busy());
  };
  const visit=async(kind,heading)=>{
-  await w.draw();
+  const view=(await db.query("select current_setting('test.uid') as uid")).rows[0].uid==='o'?'owner':'member';
+  await w.draw(view);
   const rows=await unread(),idx=rows.findIndex(n=>n.kind===kind);
   assert(idx>=0&&idx<5,kind);
   writes=[];

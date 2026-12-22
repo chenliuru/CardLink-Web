@@ -41,7 +41,43 @@ function switchSections(choices,active,label,after){
  function display(id){body.replaceChildren(choices.find(x=>x[0]===id)[3]);}
  display(active);wrap.append(tabs,body);return wrap;
 }
-let carSection='',unreadFlag=false,navUser=null;
+let carSection='',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
+const roleName=view=>view==='owner'?'车主':'车员';
+function roleKey(){return 'cardlink:view:'+String(window.CARDLINK_CONFIG?.env||'preview')+':'+me.uid;}
+function preferredRole(groups){
+ if(navUser===me&&activeRole)return activeRole;
+ try{
+  const saved=me?.uid&&localStorage.getItem(roleKey());
+  if(saved==='owner'||saved==='member')return saved;
+ }catch{}
+ return groups?.mine.length&&!groups.participated.length&&!groups.invited.length&&!groups.owners.length?'owner':'member';
+}
+function showFeedState(feed){
+ setUnread(feed.rows.length>0);
+ otherUnread=!!feed.other_unread;
+ const other=document.querySelector('.role-switch [aria-pressed="false"]');
+ if(other){
+  other.classList.toggle('role-dot',otherUnread);
+  other.setAttribute('aria-label','切换到'+other.textContent+(otherUnread?'，有未读消息':''));
+ }
+}
+async function switchRole(view){
+ if(view===activeRole)return;
+ if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
+ const area=document.querySelector('.main-nav [aria-current]')?.dataset.area;
+ if(area==='mail')return inboxPage(view);
+ if(area==='bill'||area==='ship'){
+  const feed=await unreadMessages(view).catch(()=>null);
+  if(area==='bill')await billsPage(view);
+  else await shippingPage(view==='owner'?'owner':'stock');
+  if(feed)showFeedState(feed);
+  return;
+ }
+ await home(view);
+}
+document.addEventListener('input',event=>{
+ if(event.target.closest('#app')&&!event.target.matches('[type=search],#bill-filter,#ship-filter'))event.target.closest('.panel')?.setAttribute('data-edited','');
+});
 function setUnread(flag){
  unreadFlag=flag;
  const item=document.querySelector('.main-nav [data-area="mail"]');
@@ -49,31 +85,41 @@ function setUnread(flag){
 }
 function clearNav(){
  document.querySelector('.main-nav')?.remove();
+ document.querySelector('.role-switch')?.remove();
  const account=document.querySelector('.account');
  if(account){document.querySelector('header').append(logout);account.remove();}
  document.querySelector('.finder')?.remove();
  document.querySelector('.find-button')?.remove();
  document.body.classList.remove('has-nav');
- navUser=null;carSection='';unreadFlag=false;
+ navUser=null;carSection='';unreadFlag=false;activeRole=null;otherUnread=false;
 }
-function setMainArea(area){
+function setMainArea(area,view=preferredRole()){
  if(!me?.nickname)return;
  const bar=document.querySelector('header');
- if(navUser!==me){
-  clearNav();navUser=me;
+ if(navUser!==me||activeRole!==view){
+  const wasSame=navUser===me,lastUnread=unreadFlag,lastOther=otherUnread;
+  clearNav();navUser=me;activeRole=view;
+  if(wasSame){unreadFlag=lastOther;otherUnread=lastUnread;}
+  try{if(me.uid)localStorage.setItem(roleKey(),view);}catch{}
+  const owner=view==='owner';
+  const picker=el('div',{class:'role-switch',role:'group','aria-label':'切换身份'},['member','owner'].map(id=>{
+   const b=button(roleName(id),()=>switchRole(id),'role-choice');
+   b.dataset.role=id;b.setAttribute('aria-pressed',String(view===id));
+   b.title=(view===id?'当前身份为':'切换到')+roleName(id);return b;
+  }));
   const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
-  for(const [id,label,open] of [['car','车次',home],['bill','账单',()=>billsPage('member')],['ship','囤货与发货',()=>shippingPage('stock')],['mail','消息',inboxPage]]){
+  for(const [id,label,open] of [['car',owner?'车次管理':'我的车次',home],['bill',owner?'核款':'我的账单',()=>billsPage(view)],['ship',owner?'发货管理':'囤货与发货',()=>shippingPage(owner?'owner':'stock')],['mail','消息',inboxPage]]){
    const n=toolButton(id,label,open);n.dataset.area=id;nav.append(n);
   }
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
    el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
-   el('div',{class:'account-menu'},el('strong',{},me.nickname),button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet'),button('重新读取个人资料',start,'quiet'),logout));
+   el('div',{class:'account-menu'},el('strong',{},me.nickname),owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,button('重新读取个人资料',start,'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
-  bar.append(nav,toolButton('find','找功能',openFinder,'find-button'),account);
+  bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button'),account);
   document.body.classList.add('has-nav');
  }
  if(area)for(const b of bar.querySelectorAll('.main-nav button'))b.dataset.area===area?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
- setUnread(unreadFlag);
+ showFeedState({rows:unreadFlag?[true]:[],other_unread:otherUnread});
 }
 document.addEventListener('click',e=>{
  const menu=document.querySelector('.account[open]');
@@ -85,24 +131,25 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();openFinder();
  }
 });
-async function inboxPage(){
- const rows=await unreadMessages();
- route();setMainArea('mail');setUnread(rows.length>0);
- panel(pageTitle('消息',inboxPage),el('div',{class:'inbox'},homeMessages(rows,true),
+async function inboxPage(view=preferredRole()){
+ const feed=await unreadMessages(view);
+ route();setMainArea('mail',view);showFeedState(feed);
+ panel(pageTitle(roleName(view)+'消息',inboxPage),el('div',{class:'inbox'},homeMessages(feed.rows,true,view),
   el('p',{class:'empty inbox-empty'},icon('check'),'暂无未读消息')));
 }
 function openFinder(){
- const search=input('find-tool','','search',{placeholder:'试试「到货」「核款」「追加小卡」','aria-label':'搜索功能',autocomplete:'off'});
+ const owner=activeRole==='owner';
+ const search=input('find-tool','','search',{placeholder:owner?'试试「锁车」「核款」「打包」':'试试「到货」「合邮」「追加小卡」','aria-label':'搜索功能',autocomplete:'off'});
  const list=el('div',{class:'finder-list'}),heading=el('h2',{},'找功能');
  const dialog=el('dialog',{class:'finder','aria-label':'找功能'},el('div',{class:'finder-top'},
   el('div',{class:'car-line'},heading,toolButton('close','关闭',()=>dialog.close(),'icon-only')),
   el('div',{class:'search-field'},icon('find'),search)),list);
  let cars=null,loading=false,previousQuery='';
  const options=[
-  ['车次','搜索车次','我的车主 我参与的 我创建的 车次名称',null,'board'],
-  ['车次','排表与认领','跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
+  ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
+  ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明',null,'info'],
-  ['车次','采购进度与到货登记','采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度',null,'arrival'],
+  ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['账单','我的账单','付款 卡款 补邮 补款 上传截图 上传付款凭证 更换凭证 更换付款凭证 撤回凭证 撤回付款凭证 支付 驳回 账单详情 收款码',()=>billsPage('member')],
   ['账单','合并付款','合并账单 一起付款 待付款',()=>billsPage('member',null,'DUE')],
   ['囤货与发货','我的囤货 · 申请合邮','合单 申请发货 合并发货 已到货 包装 选卡 合寄 囤卡',()=>shippingPage('stock')],
@@ -117,12 +164,13 @@ function openFinder(){
   ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 地址 补邮核款',()=>shippingPage('owner')],
   ['车主管理','设置收款信息','收款码 收款方式',paymentSettingsPage],
   ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
- ];
+ ].filter(([group])=>group==='车次'||group==='消息'||(owner?group==='车主管理':group!=='车主管理'));
  function finish(fn){dialog.close();return fn();}
  async function chooseCar(title,section){
   previousQuery=search.value;const data=await b2Rpc('list');if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
   cars=data.filter(c=>{
+   if(Boolean(c.is_owner)!==owner)return false;
    if(section==='arrival')return Number(c.set_count)>0&&(c.is_owner||c.is_participant);
    if(!admin)return true;
    if(!c.is_owner)return false;
@@ -151,7 +199,7 @@ function openFinder(){
    const match=!cars&&key&&!title.includes(key)?keywords.split(' ').find(word=>word.includes(key)):null;
    b.append(el('span',{},title,cars||match?el('small',{},cars?keywords:match):null),icon('go'));list.append(b);
   }
-  if(!count)list.append(el('p',{class:'empty'},cars&&!key?'暂无可操作的车次。':'没有匹配结果，请换个关键词。'));
+  if(!count)list.append(el('p',{class:'empty'},cars&&!key?'暂无可操作的车次。':'当前身份下未找到，请换个关键词或切换身份。'));
   list.scrollTop=0;
  }
  search.addEventListener('input',draw);
