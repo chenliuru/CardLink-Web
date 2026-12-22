@@ -1,6 +1,6 @@
 'use strict';
 const {PGlite}=require('@electric-sql/pglite'),{randomUUID:id}=require('node:crypto'),assert=require('node:assert/strict'),fs=require('node:fs');
-const db=new PGlite();
+let db=new PGlite();
 const user=uid=>db.query("select set_config('test.uid',$1,false)",[uid]);
 const rpc=async(action,p={},name='cl_web_d2')=>(await db.query('select public.'+name+'($1,$2::jsonb) result',[action,JSON.stringify({commandId:id(),...p})])).rows[0].result;
 const list=view=>rpc('parcel.list',{view}),stock=()=>rpc('stock.list'),preview=ids=>rpc('parcel.preview',{ids});
@@ -8,7 +8,7 @@ const [c1,c2,c3,k1,k2,k3,k4,a,b,c,d,e]=Array.from({length:12},()=>id());
 const recipient={province:'新疆',recipient:'模拟收件人',phone:'00000000000',address:'模拟街道一号'};
 const rates={revision:0,regions:['新疆'],base_cents:600,remote_cents:1200,unit_cents:50,per_card:true,days:7};
 const sql=name=>fs.readFileSync(__dirname+'/../backend/cardlink-web-'+name+'.sql','utf8');
-async function main(){
+async function main(current=false){
  await db.exec(`
  create role anon;create role authenticated;create schema auth;
  create function auth.uid() returns text language sql as $$select current_setting('test.uid')$$;
@@ -31,19 +31,21 @@ async function main(){
  ('${d}','${c3}','${k3}','p','m','D','2025-01-03','2025-02-02'),
  ('${e}','${c1}','${k4}','o','n','E','2025-01-02','2025-02-04');
  set role authenticated`);
- await db.exec('begin');
  const arrive=async()=>{const f=id();await db.exec(`reset role;
  insert into cl_web_arrivals(id,car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
  values ('${f}','${c1}','${k1}','o','m','未到货',now()+interval '1 second',now()+interval '30 days');set role authenticated`);return f;};
- await require('./d2-ui.cjs')(user,rpc,arrive);
- await db.exec('rollback');
+ if(current){
+  await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec(sql('d2-3'));await db.exec('set role authenticated');
+  for(const [arrival,remove,custom] of [[arrive,false,true],[arrive,false,false],[null,true,false],[null,false,false]]){
+   await db.exec('begin');
+   await require('./d2-ui.cjs')(user,rpc,arrival,remove,custom);
+   await db.exec('rollback');
+  }
+  await require('./d23.cjs')({user,rpc,db,id,rates,recipient,a,b,c,d,e});
+  return;
+ }
  await require('./d21.cjs')({user,rpc,db,id,arrive,rates,recipient,a,b,c,d,e});
  await require('./d22.cjs')({user,rpc,db,id,rates,recipient,a,b,c,d,e});
- await db.exec('begin');
- await require('./d2-ui.cjs')(user,rpc,null,true);
- await db.exec('rollback;begin');
- await require('./d2-ui.cjs')(user,rpc);
- await db.exec('rollback');
  await user('o');await rpc('rules.save',rates);
  await assert.rejects(rpc('rules.save',rates),/规则已变化/);
  await assert.rejects(db.query('select * from cl_web_d2_parcels'),/permission/);
@@ -111,5 +113,18 @@ async function main(){
  assert.equal(free.total_cents,0);
  await rpc('parcel.pack',{id:third.id,revision:2,ids:[d]});
  console.log('PASS D2 flat packaging, address edit, cancellation release, missing rules and free shipping');
+ // Upgrade with a live D2.2 bill. Changing today's rates must not change its tariff.
+ await user('o');await rpc('rules.save',{...rates,revision:2});
+ await user('m');const x=await arrive();
+ const legacy=await rpc('parcel.create',{...recipient,ids:[b],stockIds:[b,x],ruleRevision:3,expectedCents:1250});
+ const old=await list('member');
+ await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec('set role authenticated');
+ assert.deepEqual(await list('member'),old.map(s=>({...s,catalog:null,quantities:null})));
+ await user('o');await rpc('rules.save',{...rates,revision:3,catalog:[{name:'新卡套',unit_cents:300}]});
+ await user('m');const oldParcel=(await list('member')).find(s=>s.id===legacy.id);
+ const more=await rpc('parcel.append',{id:legacy.id,revision:oldParcel.revision,charges:oldParcel.charges,ids:[x],
+  expectedCents:1300,payCents:50,image:'data:image/jpeg;base64,'+Buffer.from('ffd8ffe000104a46494600ffd9','hex').toString('base64')});
+ assert.equal(more.pay_cents,50);assert.deepEqual((await list('member')).find(s=>s.id===legacy.id).charges.map(b=>[b.cents,b.status]),[[1250,'UNPAID'],[50,'PENDING_REVIEW']]);
+ console.log('PASS D2.2 to D2.3 migration: historical parcels unchanged, open old tariff and separate new payment');
 }
-main().catch(e=>{console.error(e.message,e.where,e.detail,e.stack);process.exitCode=1}).finally(()=>db.close());
+main().then(async()=>{await db.close();db=new PGlite();await main(true)}).catch(e=>{console.error(e.message,e.where,e.detail,e.stack);process.exitCode=1}).finally(()=>db.close());

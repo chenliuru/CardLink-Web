@@ -1,5 +1,13 @@
 'use strict';
 // C2 uses scoped RPC; image retrieval is separately authorized.
+function simulatedPostageImage(cents,title){
+ const paper=el('canvas',{width:700,height:300}),ctx=paper.getContext('2d');
+ ctx.fillStyle='#f1f8ff';ctx.fillRect(0,0,700,300);
+ ctx.fillStyle='#20385b';ctx.font='bold 30px sans-serif';ctx.fillText('CardLink  ·  模拟补邮凭证',34,58);
+ ctx.font='bold 48px sans-serif';ctx.fillText(cash(cents),34,137);
+ ctx.font='24px sans-serif';ctx.fillText(title,34,199);ctx.fillText('内测专用 · 未发生真实交易',34,259);
+ return paper.toDataURL('image/jpeg',0.88);
+}
 async function billRpc(action,p={}){
  const r=await db.rpc('cl_web_c2',{p_action:action,p});
  if(r.error)throw Error(r.error.message||'账单服务暂不可用');
@@ -64,12 +72,7 @@ function billCard(b,view,refresh){
   if(shipping){
    const ok=await askDialog({title:'模拟补邮',message:'系统会生成一张模拟凭证供车主核款，无需转账或上传截图。',summary:el('strong',{},b.title+' · '+cash(b.active_cents)),confirmLabel:'提交模拟凭证'});
    if(!ok)return;
-   const paper=el('canvas',{width:700,height:300}),ctx=paper.getContext('2d');
-   ctx.fillStyle='#f1f8ff';ctx.fillRect(0,0,700,300);
-   ctx.fillStyle='#20385b';ctx.font='bold 30px sans-serif';ctx.fillText('CardLink  ·  模拟补邮凭证',34,58);
-   ctx.font='bold 48px sans-serif';ctx.fillText(cash(b.active_cents),34,137);
-   ctx.font='24px sans-serif';ctx.fillText(b.title,34,199);ctx.fillText('内测专用 · 未发生真实交易',34,259);
-   const image=paper.toDataURL('image/jpeg',0.88);
+   const image=simulatedPostageImage(b.active_cents,b.title);
    await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
    await refresh();tell('已提交模拟补邮凭证，等待车主核款。');return;
   }

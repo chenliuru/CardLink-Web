@@ -13,10 +13,57 @@ function shipGroups(items,key){
  return [...groups.values()];
 }
 function shipLine(x){return x.car_title+' · 第'+x.set_no+'套 · '+x.member_name;}
-function shipCost(rule,province,count){
+function shipPayment(payCents,title){
+ return {payCents,image:payCents?simulatedPostageImage(payCents,title):undefined};
+}
+function shipPayLabel(box,action,due){
+ const confirm=box.closest('dialog')?.querySelector('.claim-dialog-actions .primary');
+ if(confirm)confirm.textContent=due?action+'并模拟付款':action;
+}
+function shipMaterialTotal(catalog,qty){
+ return catalog.reduce((sum,row,i)=>sum+row.unit_cents*(qty[i]||0),0);
+}
+function shipMaterialList(s){
+ if(!s.catalog?.length)return null;
+ const rows=s.catalog.flatMap((row,i)=>s.quantities[i]?[el('li',{},row.name+' × '+s.quantities[i]+' · '+cash(row.unit_cents)+' / 件 · '+cash(row.unit_cents*s.quantities[i]))]:[]);
+ return el('div',{class:'ship-materials'},el('strong',{},rows.length?'打包材料':'未选打包材料'),rows.length?el('ul',{class:'ship-lines'},rows):null);
+}
+function shipMaterialPicker(s,action,refresh){
+ const catalog=s.catalog||[],original=s.quantities||catalog.map(()=>0);
+ const adding=action==='append',removing=action==='remove';
+ const amounts=[];
+ const rows=catalog.map((row,i)=>{
+  const max=removing?original[i]:999-(adding?original[i]:0);
+  const count=input('material-count-'+i,removing?original[i]:0,'number',{min:0,max,step:1,inputmode:'numeric','aria-label':row.name+'数量'});
+  amounts.push(count);
+  const adjust=(step,label)=>el('button',{type:'button','aria-label':label+row.name,onClick:()=>{
+   count.value=String(Math.min(max,Math.max(0,Math.trunc(Number(count.value)||0)+step)));
+   count.dispatchEvent(new Event('input',{bubbles:true}));
+  }},step>0?'＋':'−');
+  const minus=adjust(-1,'减少'),plus=adjust(1,'增加'),detail=el('small',{});
+  function draw(){
+   const n=Number(count.value);
+   minus.disabled=n<=0;plus.disabled=n>=max;
+   detail.textContent=cash(row.unit_cents)+' / 件'+(adding||removing?' · 原有 '+original[i]+' 件':'')+
+    (count.value&&count.validity.valid?' · '+(adding?'新增 ':'小计 ')+cash(row.unit_cents*n):'');
+  }
+  count.addEventListener('input',()=>{draw();refresh();});draw();
+  if(removing&&!original[i])return null;
+  return el('div',{class:'ship-material-row'},el('div',{},el('strong',{},row.name),detail),el('div',{class:'ship-counter'},minus,count,plus));
+ });
+ const quantities=()=>amounts.map((node,i)=>(adding?original[i]:0)+Number(node.value));
+ const cost=()=>shipMaterialTotal(catalog,quantities());
+ const validate=()=>amounts.some(n=>!/^\d{1,3}$/.test(n.value)||!n.validity.valid)?'请填写范围内的整数数量。':cost()>1000000?'打包费超过单包上限，请分开发货。':'';
+ const nodes=rows.some(Boolean)?el('section',{class:'ship-picker'},
+  el('strong',{},adding?'新增打包材料':removing?'保留的打包材料':'选择打包材料'),
+  el('p',{},adding?'只填这次要增加的件数。共用原有材料可保持 0。':removing?'默认保留原数量。若不再需要，可减少件数。':'数量按需选择。两张卡共用一个卡套选 1，分开装选 2。其他要求可写在备注里。'),
+  rows):null;
+ return {nodes,cost,validate,quantities:()=>s.catalog?quantities():undefined};
+}
+function shipCost(rule,province,count,qty=[]){
  const remote=rule.regions.includes(province);
  const postage=remote?rule.remote_cents:rule.base_cents;
- const material=rule.unit_cents*(rule.per_card?count:1);
+ const material=rule.catalog?shipMaterialTotal(rule.catalog,qty):rule.unit_cents*(rule.per_card?count:1);
  return {postage,material,total:postage+material,remote};
 }
 function shipFields(regions,record={},fixed=false){
@@ -30,7 +77,7 @@ function shipFields(regions,record={},fixed=false){
  return {province,nodes:el('div',{class:'ship-address'},
    el('p',{},'仅供模拟寄送。选择地区可试算邮费，请勿在备注中填写个人信息。'),
    ...field('收件人',recipient),...field('联系电话',phone),...field('配送地区',province),
-   ...field('模拟地址',address),...field('备注（选填）',memo)),
+   ...field('模拟地址',address),...field('分装等备注（选填）',memo)),
   read:()=>({recipient:recipient.value.trim(),phone:phone.value.trim(),province:province.value,address:address.value.trim(),memo:memo.value.trim()}),
   validate:()=>{
    if(!recipient.value.trim())return '请填写收件人。';
@@ -42,7 +89,34 @@ async function setShipRules(){
  const {regions,rule}=await shipRpc('rules.get');
  const price=(id,cents)=>input('ship-'+id,cents==null?'':(cents/100).toFixed(2),'text',{inputmode:'decimal',placeholder:'0 表示不收取'});
  const base=price('base',rule?.base_cents),remote=price('remote',rule?.remote_cents),unit=price('unit',rule?.unit_cents??0);
- const mode=select('ship-mode',[['parcel','每个包裹'],['card','每张小卡']],rule?.per_card?'card':'parcel');
+ const mode=select('ship-mode',[['custom','车员自选材料和数量'],['parcel','每个包裹'],['card','每张小卡']],!rule||rule.catalog?'custom':rule.per_card?'card':'parcel');
+ const fixed=el('div',{},...field('包材单价（元）',unit)),list=el('div',{class:'ship-catalog'});
+ const add=el('button',{type:'button',class:'quiet',onClick:()=>addRow()},'添加材料');
+ let seq=0;
+ function addRow(row={}){
+  if(list.childElementCount>=30)return;
+  const key=++seq,name=input('material-name-'+key,row.name||'','text',{maxlength:40,placeholder:'如 卡套','aria-label':'材料名称'}),
+   cost=price('price-'+key,row.unit_cents);
+  cost.setAttribute('aria-label','材料单价（元）');cost.placeholder='元 / 件';
+  const remove=el('button',{type:'button',class:'quiet',onClick:()=>{entry.remove();add.disabled=false;}},'删除');
+  const entry=el('div',{class:'ship-rule-row'},name,cost,remove);
+  list.append(entry);add.disabled=list.childElementCount>=30;
+ }
+ (rule?.catalog||[]).forEach(addRow);
+ const custom=el('div',{},el('p',{},'材料名称与单价（元 / 件）。最多 30 种，免费材料填 0。没有材料时只收邮费。'),list,add);
+ function toggle(){fixed.hidden=mode.value==='custom';custom.hidden=!fixed.hidden;}
+ mode.addEventListener('change',toggle);toggle();
+ function readCatalog(){
+  if(mode.value!=='custom')return null;
+  const used=new Set();
+  return [...list.children].map(row=>{
+   const [field,cost]=row.querySelectorAll('input'),name=field.value.trim();
+   if(!name)throw Error('请填写材料名称，或删除空行。');
+   if(used.has(name))throw Error('材料名称不能重复。');
+   used.add(name);
+   return {name,unit_cents:CardLinkCars.units(cost.value,2,1000000,'材料单价')};
+  });
+ }
  const days=input('ship-days',rule?.days??7,'number',{min:1,max:90});
  const boxes=regions.map(zone=>el('input',{type:'checkbox',value:zone,checked:rule?.regions.includes(zone)}));
  const selected=()=>boxes.filter(n=>n.checked).map(n=>n.value);
@@ -51,42 +125,48 @@ async function setShipRules(){
  boxes.forEach(b=>b.addEventListener('change',update));update();
  const read=()=>({revision:rule?.revision||0,base_cents:CardLinkCars.units(base.value,2,1000000,'普通邮费'),
   remote_cents:CardLinkCars.units(selected().length?remote.value:base.value,2,1000000,'偏远邮费'),
-  unit_cents:CardLinkCars.units(unit.value,2,1000000,'包材费'),regions:selected(),per_card:mode.value==='card',days:Number(days.value)});
+  catalog:readCatalog(),unit_cents:mode.value==='custom'?0:CardLinkCars.units(unit.value,2,1000000,'包材费'),regions:selected(),per_card:mode.value==='card',days:Number(days.value)});
  const validate=()=>{try{const r=read();if(!Number.isInteger(r.days)||r.days<1||r.days>90)return '付款期限应为 1 至 90 天。';}catch(e){return e.message;}};
  const ok=await askDialog({title:'合邮计费设置',message:'所有车次共用这套规则。每个包裹只收一次邮费，已出账的金额保持不变。',
   summary:el('div',{},...field('普通地区邮费（元）',base),el('details',{class:'ship-zones'},zones,
     el('div',{},boxes.map(b=>el('label',{},b,b.value)))),...field('偏远地区邮费（元）',remote),
-    ...field('包材计费方式',mode),...field('包材单价（元）',unit),...field('补邮付款期限（天）',days)),validate,confirmLabel:'保存规则'});
+    ...field('打包计费方式',mode),fixed,custom,...field('补邮单有效期（天）',days)),validate,confirmLabel:'保存规则'});
  if(!ok)return;
  await shipRpc('rules.save',read());await shippingPage('owner');tell('已保存合邮计费规则。');
 }
 async function shipRequest(ids){
  const {cards,stockIds,rule,regions}=await shipRpc('parcel.preview',{ids});
+ if(!rule){tell('车主还未设置邮费，请联系车主设置后再申请。小卡会继续保留在囤货中。');return;}
  const chosen=new Set(ids),selected=cards.filter(x=>chosen.has(x.id)),left=cards.filter(x=>!chosen.has(x.id));
  const fields=shipFields(regions),include=el('input',{type:'checkbox',id:'ship-add-all'});
  const costBox=el('div',{class:'ship-cost','aria-live':'polite'});
  const lines=items=>el('ul',{class:'ship-lines'},items.map(x=>el('li',{},shipLine(x))));
  const items=()=>include.checked?cards:selected;
- const render=()=>{
+ const picker=shipMaterialPicker(rule,'create',()=>render());
+ const price=()=>shipCost(rule,fields.province.value,items().length,picker.quantities());
+ function render(){
   const count=items().length;
   costBox.replaceChildren(el('strong',{},count+' 张 · '+new Set(items().map(x=>x.car_id)).size+' 个车次 · 1 个包裹'));
-  if(!rule){costBox.append(el('p',{},'车主还未设置邮费。提交后先保留小卡，待车主按规则出账。'));return;}
-  if(!fields.province.value){costBox.append(el('p',{},'选择配送地区后显示邮费及包材费。'));return;}
-  const x=shipCost(rule,fields.province.value,count);
-  costBox.append(el('p',{},(x.remote?'偏远':'普通')+'地区邮费 '+cash(x.postage)+' ＋ 包材 '+cash(rule.unit_cents)+(rule.per_card?' × '+count+' 张':' / 包裹')),
-   el('div',{class:'car-line'},el('span',{},x.total?'合计补邮 · '+rule.days+' 天内支付':'无需补邮'),el('strong',{},cash(x.total))));
- };
- fields.province.addEventListener('change',render);include.addEventListener('change',render);render();
- const ok=await askDialog({title:'确认合邮申请',message:'车主：'+cards[0].owner_name+'。请核对卡片与收件信息，内测不进行真实付款或寄送。',
+  shipPayLabel(costBox,'提交申请',0);
+  if(picker.validate()){costBox.append(el('p',{},picker.validate()));return;}
+  if(!fields.province.value){costBox.append(el('p',{},'选择配送地区后显示应付合计。'));return;}
+  const x=price();
+  costBox.append(el('p',{},(x.remote?'偏远':'普通')+'地区邮费 '+cash(x.postage)+' ＋ 打包费 '+cash(x.material)),
+   el('div',{class:'car-line'},el('span',{},x.total?'本次模拟支付':'无需付款'),el('strong',{},cash(x.total))));
+  shipPayLabel(costBox,'提交申请',x.total);
+ }
+ fields.province.addEventListener('change',render);include.addEventListener('change',render);
+ const decision=askDialog({title:'确认合邮申请',message:'车主：'+cards[0].owner_name+'。提交时一并模拟支付邮费和打包费，等待车主核款。不会真实扣款或寄送。',
   summary:el('div',{},el('strong',{},'已选 '+selected.length+' 张'),lines(selected),
    left.length?el('div',{class:'ship-left'},el('strong',{},'同一车主还有 '+left.length+' 张未选'),lines(left),
     el('label',{class:'ship-check'},include,'全部加入这个包裹'),el('small',{},'不勾选可继续囤货，打包前也能在“我的发货单”里追加。')):null,
-   fields.nodes,costBox),validate:fields.validate,confirmLabel:'提交发货申请'});
- if(!ok)return;
- const address=fields.read(),order=await shipRpc('parcel.create',{...address,ids:items().map(x=>x.id),stockIds,
-  ruleRevision:rule?.revision||0,expectedCents:rule?shipCost(rule,address.province,items().length).total:null,commandId:crypto.randomUUID()});
+   fields.nodes,picker.nodes,costBox),validate:()=>fields.validate()||picker.validate(),confirmLabel:'提交申请'});
+ render();if(!await decision)return;
+ const expectedCents=price().total;
+ const order=await shipRpc('parcel.create',{...fields.read(),ids:items().map(x=>x.id),stockIds,quantities:picker.quantities(),
+  ruleRevision:rule.revision,expectedCents,...shipPayment(expectedCents,'发货单 · 邮费与打包费'),commandId:crypto.randomUUID()});
  await shippingPage('member');
- tell('发货申请已提交。'+(order.bill_id?(order.total_cents?'已生成补邮单 '+cash(order.total_cents)+'。':'免邮，等待车主打包。'):'等待车主设置邮费。'));
+ tell('发货申请已提交。'+(order.pay_cents?'已模拟支付 '+cash(order.pay_cents)+'，等待车主核款。':'无需付款，等待车主打包。'));
 }
 function stockSection(cards){
  const selected=new Set(),inputs=[];
@@ -123,13 +203,15 @@ async function removeCards(s,refresh){
  const selected=()=>checks.filter(x=>x.checked).map(x=>x.value);
  const preview=el('div',{class:'ship-cost ship-reprice','aria-live':'polite'});
  const before=s.postage+s.material;
- const total=()=>s.bill_id?before-selected().length*s.add_unit:null;
+ const picker=shipMaterialPicker(s,'remove',()=>update());
+ const total=()=>!s.bill_id?null:s.catalog?s.postage+picker.cost():before-selected().length*s.add_unit;
  const keepOne='发货单至少保留一张小卡。如需全部移除，请取消发货单或联系车主。';
  const update=()=>{
   const count=selected().length,left=s.items.length-count;
   preview.replaceChildren(el('strong',{},'移回囤货 '+count+' 张 · 本单保留 '+left+' 张'));
   if(!left){preview.append(el('p',{class:'action-error'},keepOne));return;}
   if(!s.bill_id){preview.append(el('small',{},'尚未出账，设置邮费后按保留的小卡计费。'));return;}
+  if(picker.validate()){preview.append(el('small',{},picker.validate()));return;}
   const delta=before-total();
   preview.append(el('div',{class:'car-line'},el('span',{},'包裹合计 '+cash(before)+' → '+cash(total())),
     el('strong',{},delta?'减少 '+cash(delta):'费用不变')),
@@ -142,40 +224,45 @@ async function removeCards(s,refresh){
  checks.forEach(c=>c.addEventListener('change',update));update();
  const ok=await askDialog({title:'移除小卡',message:'选择要放回囤货的小卡。到货时间和囤货期限保留，打包前还能重新追加。',
   summary:el('div',{},el('strong',{},s.owner_name+' · 发货单 '+s.id.slice(0,8)),
-   s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],shipLine(x))),preview),
-  validate:()=>!selected().length?'请勾选要移回囤货的小卡。':selected().length===s.items.length?keepOne:'',confirmLabel:'确认移除'});
+   s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],shipLine(x))),picker.nodes,preview),
+  validate:()=>!selected().length?'请勾选要移回囤货的小卡。':selected().length===s.items.length?keepOne:picker.validate(),confirmLabel:'确认移除'});
  if(!ok)return;
  const ids=selected();
- const result=await shipRpc('parcel.remove',{id:s.id,revision:s.revision,ids,charges:s.charges,expectedCents:total(),commandId:crypto.randomUUID()});
+ const result=await shipRpc('parcel.remove',{id:s.id,revision:s.revision,ids,quantities:picker.quantities(),charges:s.charges,expectedCents:total(),commandId:crypto.randomUUID()});
  await refresh();tell('已将 '+ids.length+' 张小卡移回囤货。'+(result.total_cents==null?'等待车主设置邮费。':result.delta_cents?'补邮合计 '+cash(result.total_cents)+'。':'费用不变。'));
 }
 async function appendCards(s,refresh){
  const choices=s.addable.map(x=>el('input',{type:'checkbox',value:x.id}));
  const all=el('input',{type:'checkbox'}),preview=el('div',{class:'ship-cost ship-reprice','aria-live':'polite'});
  const ids=()=>choices.filter(x=>x.checked).map(x=>x.value);
- const total=()=>s.bill_id?s.postage+s.material+s.add_unit*ids().length:null;
- const update=()=>{
-  const count=ids().length,delta=count*s.add_unit;
+ const picker=shipMaterialPicker(s,'append',()=>update());
+ const extra=()=>s.catalog?picker.cost()-s.material:s.add_unit*ids().length;
+ const total=()=>s.bill_id?s.postage+s.material+extra():null;
+ const due=()=>s.bill_id?Math.max(0,extra()-shippingCredit(s.charges)):0;
+ function update(){
+  const count=ids().length;
   all.checked=count===choices.length;all.indeterminate=count>0&&!all.checked;
   preview.replaceChildren(el('strong',{},'原有 '+s.items.length+' 张 ＋ 追加 '+count+' 张，共 '+(s.items.length+count)+' 张'));
+  shipPayLabel(preview,'确认追加',0);
   if(!s.bill_id){preview.append(el('p',{},'尚未出账，车主设置规则后按全部小卡一起计费。'));return;}
-  const adjust=s.charges.find(b=>['UNPAID','REJECTED'].includes(b.status));
-  preview.append(el('div',{class:'car-line'},el('span',{},'包裹合计 '+cash(s.postage+s.material)+' → '+cash(total())),
-   el('strong',{},delta?'增加 '+cash(delta):'费用不变')),
-   el('small',{},'邮费 '+cash(s.postage)+' 不变。'+(s.add_unit?'每张包材 '+cash(s.add_unit)+'。':'追加不增加包材费。')));
-  const offset=Math.min(shippingCredit(s.charges),delta);
-  if(offset)preview.append(el('small',{},'先抵扣本单尚未处理的差额 '+cash(offset)+'。'));
-  if(delta>offset)preview.append(el('small',{},adjust?'新增费用计入未结清的补邮单。':'保留原账单和凭证，仅补 '+cash(delta-offset)+'。'));
- };
+  if(picker.validate()){preview.append(el('small',{},picker.validate()));return;}
+  const delta=extra(),offset=delta-due();
+  preview.append(el('p',{},'包裹合计 '+cash(s.postage+s.material)+' → '+cash(total())),
+   el('small',{},'邮费 '+cash(s.postage)+' 不变，新增打包费 '+cash(delta)+'。'));
+  if(offset)preview.append(el('small',{},'抵扣本单尚未处理的差额 '+cash(offset)+'。'));
+  preview.append(el('div',{class:'car-line'},el('span',{},due()?'本次模拟支付':'本次无需付款'),el('strong',{},cash(due()))));
+  shipPayLabel(preview,'确认追加',due());
+ }
  choices.forEach(c=>c.addEventListener('change',update));
- all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});update();
- const ok=await askDialog({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，确认后将合并打包。',
+ all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});
+ const decision=askDialog({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，只补新增费用。',
   summary:el('div',{},el('label',{class:'ship-check'},all,'全选可追加的 '+choices.length+' 张'),
-   s.addable.map((x,i)=>el('label',{class:'ship-check ship-stock'},choices[i],el('span',{},shipLine(x),el('small',{},'到货 '+formatTime(x.arrived_at))))),preview),
-  validate:()=>ids().length?'':'请至少选择一张小卡。',confirmLabel:'确认追加'});
- if(!ok)return;
- const result=await shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,expectedCents:total(),commandId:crypto.randomUUID()});
- await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.delta_cents?'包裹合计 '+cash(result.total_cents)+'。':'费用不变。'));
+   s.addable.map((x,i)=>el('label',{class:'ship-check ship-stock'},choices[i],el('span',{},shipLine(x),el('small',{},'到货 '+formatTime(x.arrived_at))))),picker.nodes,preview),
+  validate:()=>ids().length?picker.validate():'请至少选择一张小卡。',confirmLabel:'确认追加'});
+ update();if(!await decision)return;
+ const result=await shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,quantities:picker.quantities(),
+  expectedCents:total(),...shipPayment(due(),'追加小卡 · 打包费差额'),commandId:crypto.randomUUID()});
+ await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已模拟支付 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'));
 }
 function shipStatus(s){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
@@ -209,7 +296,7 @@ function parcelCard(s,view,settings){
   const checks=s.items.map(x=>el('input',{type:'checkbox',value:x.id}));
   const ok=await askDialog({title:'核对打包清单',message:'请逐张核对 '+s.items.length+' 张小卡和收件信息。',
    summary:el('div',{},el('strong',{},record.recipient+' · '+record.phone),el('p',{},record.province+' '+record.address),
-    record.memo?el('p',{},'备注：'+record.memo):null,s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],(x.added_at?'【追加】':'')+shipLine(x)))),
+    record.memo?el('p',{},'备注：'+record.memo):null,shipMaterialList(s),s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],(x.added_at?'【追加】':'')+shipLine(x)))),
    validate:()=>checks.every(x=>x.checked)?'':'还有未核对的小卡。',confirmLabel:'已核对并打包'});
   if(ok)await save('pack',{ids:checks.map(x=>x.value)},'已打包，可填写快递单号。');
  };
@@ -247,7 +334,8 @@ function parcelCard(s,view,settings){
   el('p',{class:'bill-meta'},'发货单 '+s.id.slice(0,8)+' · '+formatTime(s.created_at)),
   el('details',{class:'ship-manifest',open:live},el('summary',{},new Set(s.items.map(x=>x.car_id)).size+' 个车次 · '+s.items.length+' 张小卡'),
    el('ul',{class:'ship-lines'},s.items.map(x=>el('li',{},shipLine(x),x.added_at?el('small',{class:'ship-added'},'追加'):null)))),
-  s.bill_id?el('div',{class:'car-line ship-price'},el('span',{},'邮费 '+cash(s.postage)+' ＋ 包材 '+cash(s.material)),el('strong',{},cash(s.postage+s.material))):
+  shipMaterialList(s),
+  s.bill_id?el('div',{class:'car-line ship-price'},el('span',{},'邮费 '+cash(s.postage)+' ＋ 打包费 '+cash(s.material)),el('strong',{},cash(s.postage+s.material))):
    state==='QUOTE'?el('p',{},owner?'先设置合邮计费规则，再为本单出账。':'等待车主设置合邮计费规则。'):null,
   s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason+(hasPaid?'。已收费用请私下处理。':'')):null,
   state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 发货')):null,
@@ -285,7 +373,7 @@ async function shippingPage(view='stock'){
   if(owner){
    const r=settings.rule;
    content.push(el('section',{class:'share-area'},el('div',{class:'car-line'},el('h2',{},'合邮计费'),button(r?'修改规则':'设置规则',setShipRules)),
-    el('p',{class:'bill-meta'},r?'普通 '+cash(r.base_cents)+' · 偏远 '+cash(r.remote_cents)+' · 包材 '+cash(r.unit_cents)+(r.per_card?' / 张':' / 包裹')+' · '+r.days+' 天内补邮':'设置后，车员提交时会自动生成一张补邮单。')));
+    el('p',{class:'bill-meta'},r?'普通 '+cash(r.base_cents)+' · 偏远 '+cash(r.remote_cents)+(r.catalog?' · 自选包材 '+r.catalog.length+' 种':' · 包材 '+cash(r.unit_cents)+(r.per_card?' / 张':' / 包裹')):'请先设置邮费和打包材料，车员提交申请时一并模拟付款。'),r?.catalog?.length?el('ul',{class:'ship-lines'},r.catalog.map(x=>el('li',{},x.name+' · '+cash(x.unit_cents)+' / 件'))):null));
   }
   if(!data.length)content.push(el('p',{class:'empty'},owner?'暂时没有收到发货申请。':'暂无发货单，去“我的囤货”选择已到货的小卡。'));
   content.push(...data.map(s=>parcelCard(s,view,settings)));
