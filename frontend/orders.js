@@ -1,6 +1,13 @@
 'use strict';
 // E1.0. One claim is one order. Each member in that claim has its own arrival and parcel.
 const orderStages={OPEN:'拼车中',FORMED:'待锁车',WAITING:'未到货',STOCK:'囤货中',REQUESTED:'已申请发货',PACKED:'已打包',SENT:'待收货',DONE:'已完成',HISTORY:'已取消'};
+// Filters group the journey. Rows and search retain the exact stage.
+function orderProgress(order,card){
+ if(order.status!=='ACTIVE')return 'HISTORY';
+ if(['OPEN','FORMED'].includes(card.stage))return 'WAITING';
+ if(['REQUESTED','PACKED'].includes(card.stage))return 'DISPATCH';
+ return card.stage;
+}
 function stageFor(order,card){
  if(order.status==='SQUEEZED')return '已被挤';
  if(order.status==='MOVED')return '已顺延';
@@ -35,7 +42,7 @@ async function ordersPage(view=preferredRole(),options={}){
  for(const o of rows)labels.set(o.person_ref,o.person+(names.get(o.person).size>1?' · '+o.person_ref.slice(0,8):''));
  const people=[...labels].map(([id,name])=>[id,name]);
  const cars=[...new Map(rows.map(o=>[o.car_id,o.title]))].map(([id,title])=>[id,title+' · '+id.slice(0,6)]);
- const query=input('orders-search',options.query||'','search',{placeholder:peer+'、车次、成员、订单号','aria-label':'搜索订单和小卡',autocomplete:'off'});
+ const query=input('orders-search',options.query||'','search',{placeholder:peer+'、车次、成员、状态或订单号','aria-label':'搜索订单和小卡',autocomplete:'off'});
  function dropdown(key,name,choices){
   const value=choices.some(([id])=>id===options[key])?options[key]:choices[0][0];
   const node=select('orders-'+key,choices,value);
@@ -44,9 +51,19 @@ async function ordersPage(view=preferredRole(),options={}){
  }
  const car=dropdown('car','筛选车次',[['','全部车次'],...cars]);
  const person=dropdown('person','筛选'+peer,[['','全部'+peer],...people]);
- const status=dropdown('status','筛选状态',[
-  ['ACTIVE','有效认领'],['ALL','全部记录'],['UNPAID',owner?'待收款':'待付款'],['PENDING_REVIEW','待核款'],['PAID','已核款'],
-  ...Object.entries(orderStages).filter(([k])=>k!=='HISTORY'),['HISTORY','取消与变动']]);
+ const choices=[['ACTIVE',owner?'有效订单':'有效认领'],['WAITING','未到货'],['STOCK','囤货中'],
+  ['DISPATCH','待发货'],['SENT','待收货'],['DONE','已完成'],['HISTORY','取消与变动']];
+ const inScope=o=>(!car.value||o.car_id===car.value)&&(!person.value||o.person_ref===person.value);
+ const status=dropdown('status','筛选小卡进度',choices);
+ function syncChoices(preserve=false){
+  const present=new Set(rows.filter(inScope).flatMap(o=>o.cards.map(c=>orderProgress(o,c))));
+  const current=status.value;
+  if(preserve)present.add(current);
+  status.replaceChildren(...choices.filter(([key])=>key==='ACTIVE'||present.has(key))
+   .map(([value,label])=>el('option',{value},label)));
+  status.value=present.has(current)?current:'ACTIVE';
+ }
+ syncChoices(true);
  const groups=el('div',{class:'ledger-groups'}),summary=el('div',{class:'ledger-summary','aria-live':'polite'});
  let group=options.group||'car';
  const state=()=>({query:query.value,car:car.value,person:person.value,status:status.value,group});
@@ -56,20 +73,19 @@ async function ordersPage(view=preferredRole(),options={}){
   for(const b of by.children)b.dataset.key===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   draw();
  },'订单分组');
- const reset=button('重置',()=>{query.value=person.value=car.value='';status.value='ACTIVE';draw();},'quiet');
+ const reset=button('重置',()=>{query.value=person.value=car.value='';status.value='ACTIVE';syncChoices();draw();},'quiet');
  function matches(o,c){
-  const k=status.value;
-  if(k==='ALL')return true;
-  if(o.status!=='ACTIVE')return k==='HISTORY';
-  if(k==='UNPAID')return ['UNPAID','REJECTED'].includes(c.bill_status);
-  return k==='ACTIVE'||k===c.stage||k===c.bill_status;
+  return status.value==='ACTIVE'?o.status==='ACTIVE':orderProgress(o,c)===status.value;
  }
  function draw(){
   const q=query.value.trim().toLowerCase(),map=new Map(),found=[];
   for(const order of rows){
-   if((car.value&&order.car_id!==car.value)||(person.value&&order.person_ref!==person.value))continue;
+   if(!inScope(order))continue;
    const base=[labels.get(order.person_ref),order.title,order.artist,order.id].join(' ').toLowerCase();
-   const cards=order.cards.filter(c=>matches(order,c)&&(!q||base.includes(q)||c.name.toLowerCase().includes(q)));
+   const cards=order.cards.filter(c=>matches(order,c)&&(!q||base.includes(q)||[c.name,stageFor(order,c),
+    choices.find(([key])=>key===orderProgress(order,c))?.[1],
+    billStatus[c.bill_status],c.bill_status==='PAID'?'已核款':'',owner&&['UNPAID','REJECTED'].includes(c.bill_status)?'待收款':'',
+    !c.bill_id&&order.status==='ACTIVE'?'未出账':''].join(' ').toLowerCase().includes(q)));
    if(!cards.length)continue;
    const key=group==='car'?order.car_id:order.person_ref;
    if(!map.has(key))map.set(key,[]);
@@ -92,7 +108,8 @@ async function ordersPage(view=preferredRole(),options={}){
   }
   reset.hidden=!q&&!car.value&&!person.value&&status.value==='ACTIVE';
  }
- for(const filter of [car,person,status])filter.addEventListener('change',draw);
+ for(const filter of [car,person])filter.addEventListener('change',()=>{syncChoices();draw();});
+ status.addEventListener('change',draw);
  query.addEventListener('input',draw);
  setPageMode('app');route();setMainArea('orders',view);
  panel(pageTitle(owner?'订单管理':'我的小卡',refresh),

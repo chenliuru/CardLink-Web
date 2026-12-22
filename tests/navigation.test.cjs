@@ -129,7 +129,7 @@ test('D2.6 member tasks open payable bills and mutually exclusive deadlines, inc
  augment(w,{'stock.list':()=>cards});
  await w.draw('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1','1']);
- await click('[data-todo=pay]');assert.equal(q('#bill-filter').value,'OPEN');assert.equal(many('.order-row').length,2);
+ await click('[data-todo=pay]');assert.equal(q('.order-tools [aria-current]').dataset.key,'OPEN');assert.equal(many('.order-row').length,2);
  await click('[data-area=car]');await click('[data-todo=soon]');
  assert.equal(q('#stock-filter').value,'SOON');
  assert.deepEqual(many('.ship-stock input').map(n=>n.value),['item0','item1']);
@@ -156,7 +156,7 @@ test('D2.6 owner counts reviews per proof and parcels per action, filtering unch
  });
  await w.draw('owner');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
- await click('[data-todo=review]');assert.equal(q('#bill-filter').value,'PENDING_REVIEW');
+ await click('[data-todo=review]');assert.equal(q('.order-tools [aria-current]').dataset.key,'PENDING_REVIEW');
  assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
  await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
  await click('[data-area=car]');await click('[data-todo=pack]');
@@ -353,4 +353,62 @@ test('D3.4 deadline refresh uses server time even immediately after a revision c
  assert.equal(checks,1);closed=true;
  tasks.find(x=>x.ms===60100).fn();await settle();
  assert.equal(checks,2);assert(!q('.claim-quantity'));assert.match(text(),/此车次已截车/);
+});
+test('E1.0.1 progress choices follow car and person, search keeps the precise stages and amounts',async t=>{
+ const {w,q,many,click,input}=mount();t.after(()=>w.close());
+ const stages=['OPEN','FORMED','WAITING','STOCK','REQUESTED','PACKED','SENT','DONE','HISTORY'];
+ const rows=stages.map((stage,i)=>({person:'车员'+(i%2),person_ref:'p'+i%2,id:'order'+i,
+  title:i<3?'春季':'夏季',car_id:i<3?'car0':'car1',set_no:i+1,status:i===8?'CANCELLED':'ACTIVE',
+  created_at:new Date().toISOString(),cards:[{name:'成员'+i,stage,cents:300,bill_id:'bill3',bill_status:'PAID'}]}));
+ augment(w,{'orders.list':()=>rows});
+ const set=(id,v)=>{const n=q('#orders-'+id);n.value=v;n.dispatchEvent(new w.Event('change'))};
+ const labels=()=>many('#orders-status option').map(x=>x.textContent);
+ await w.draw('owner');await click('[data-area=orders]');
+ assert.deepEqual(labels(),['有效订单','未到货','囤货中','待发货','待收货','已完成','取消与变动']);
+ set('status','DISPATCH');assert.equal(many('.order-row').length,2);
+ assert.match(q('.ledger-summary').textContent,/6\.00/);
+ input('#orders-search','已打包');assert.equal(many('.order-row').length,1);
+ input('#orders-search','');set('car','car0');assert.deepEqual(labels(),['有效订单','未到货']);
+ assert.equal(q('#orders-status').value,'ACTIVE');assert.equal(many('.order-row').length,3);
+ set('car','car1');set('person','p1');assert.deepEqual(labels(),['有效订单','囤货中','待发货','已完成']);
+ await click('.ledger-bar .quiet');assert.equal(labels().length,7);
+ await click('[data-role=member]');assert.equal(labels()[0],'有效认领');
+ set('status','WAITING');assert.equal(many('.order-row').length,3);
+});
+test('E1.0.1 four billing tabs, conditional alerts, refresh and search of resolved records',async t=>{
+ const {w,q,many,click,input}=mount();t.after(()=>w.close());
+ let show=true;
+ augment(w,{'bills.list':async(p,next)=>{
+  const bills=await next();bills[0].overdue=show;
+  return [...bills,{...bills[0],id:'cancel',status:'CANCELLED',overdue:false,private_resolution:show?'PENDING':null}];
+ }});
+ await w.draw('owner');await click('[data-area=bill]');
+ assert(!q('#bill-filter'));assert.deepEqual(many('.order-tools .section-link').map(b=>b.firstChild.textContent),['全部','待收款','待核款','已核款']);
+ assert.equal(many('.bill-notices button').length,2);
+ await click('[data-bill-focus=OVERDUE]');assert.equal(many('.order-row').length,1);
+ await click('.page-title .icon-only');assert(q('[data-bill-focus=OVERDUE][aria-pressed=true]'));
+ await click('[data-bill-focus=OVERDUE]');await click('[data-bill-focus=PRIVATE]');
+ assert.equal(many('.order-row').length,1);assert.match(q('.order-row').textContent,/已取消/);
+ await click('[data-key=OPEN]');assert.equal(many('.order-row').length,2);
+ input('#bill-search','驳回');assert.equal(many('.order-row').length,1);
+ input('#bill-search','');await click('.summary-fold summary');await click(many('.bill-metric')[1]);
+ assert.equal(many('.order-row').length,3);await click('[data-bill-focus=DUE]');
+ show=false;await click('[data-role=member]');assert(q('.bill-notices').hidden);
+ assert.deepEqual(many('.order-tools .section-link').map(b=>b.firstChild.textContent),['全部','待付款','待核款','已付款']);
+ input('#bill-search','已取消');assert.equal(many('.order-row').length,1);
+});
+test('E1.0.1 parcels combine fee stages while retaining exact row actions and receipt',async t=>{
+ const {w,q,many,click,input}=mount();t.after(()=>w.close());
+ augment(w,{'parcel.list':async(p,next)=>{
+  const [base,sent]=await next();
+  return [base,sent,{...base,state:'PACKED',id:'pack'},...['UNPAID','PENDING_REVIEW','REJECTED'].map(bill_status=>({...base,id:bill_status,bill_status}))];
+ }});
+ const labels=()=>many('#ship-filter option').map(o=>o.textContent);
+ await w.draw('owner');await click('[data-area=ship]');
+ assert.deepEqual(labels(),['全部进度','补邮中','待打包','待发货','已发货']);
+ q('#ship-filter').value='补邮中';q('#ship-filter').dispatchEvent(new w.Event('change'));
+ assert.equal(many('.order-row').length,3);
+ input('#ship-search','补邮未通过');assert.equal(many('.order-row').length,1);
+ await click('[data-role=member]');await click('[data-key=member]');
+ assert.deepEqual(labels(),['全部进度','补邮中','待发货','待收货']);
 });

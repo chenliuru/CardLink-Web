@@ -667,3 +667,8 @@ body:has(.finder[open]){overflow:hidden}
  .ledger-card span:last-of-type{grid-column:1/-1}
  .detail-tools{flex-wrap:wrap}
 }
+
+.bill-search-only{grid-template-columns:minmax(0,1fr)}
+.bill-notices:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.bill-notices button{padding:6px 12px;min-height:36px;font-size:13px;color:#874415;background:#fff3e7;border:1px solid #efd7c1;border-radius:9px}
+.bill-notices button[aria-pressed=true]{background:#f1edff;color:#5638af;border-color:#cfc2ff}
