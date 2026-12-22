@@ -31,6 +31,7 @@ async function main(){
  for(const name of ['d1','d1-fix','d1-2'])await db.exec(migration(name));
  await db.exec(`insert into cl_web_fulfillment_events(car_id,owner_uid,stage,note) values ('${legacy}','owner','ARRIVED',''),('${legacy}','owner','CLOSED','historical note')`);
  await db.exec(migration('d1-3'));await db.exec(migration('d1-3'));
+ await db.exec(migration('d1-4-2'));await db.exec(migration('d1-4-2'));
  assert.deepEqual((await db.query("select active,note from cl_web_fulfillment_events where stage='CLOSED'")).rows,[{active:false,note:'historical note'}]);
  await db.exec('set role authenticated');
  await assert.rejects(db.query('select * from cl_web_fulfillment_proofs'),/permission denied/);
@@ -94,6 +95,46 @@ async function main(){
  await user('one');await assert.rejects(rpc('orderproof.get',{proofId}),/无权/);
  assert.equal((await list()).events.find(e=>e.stage==='ORDERED').order_proof,null);
  await user('owner');await add('ORDERED',{orderProof:proof});await add('IN_TRANSIT');
+ // Simulate the old full-arrival upsert on a previously manual card. All three
+ // are untagged, and the newer full-arrival event itself inserts zero rows.
+ const transit=(await list()).current_event_id;
+ const former=await add('ARRIVED',{arrivedAt:when(4)});
+ await db.exec(`reset role;
+  update cl_web_arrivals set source_event_id=null, arrived_at='${when(4)}',
+   created_at=case when member_name='B' then '${when(2)}'::timestamptz else '${when(4)}'::timestamptz end;
+  update cl_web_fulfillment_events set active=false where id='${former.id}';
+  set role authenticated`);
+ const repeated=await add('ARRIVED',{arrivedAt:when(5)});
+ const legacyCards=(await list()).arrivals;
+ assert.deepEqual(legacyCards.filter(a=>a.undo_with_stage).map(a=>a.member_name).sort(),['A','C']);
+ const restoreCmd={expectedEventId:repeated.id,commandId:randomUUID()};
+ assert.equal((await rpc('progress.undo',restoreCmd)).reopened_count,2);
+ assert.equal((await rpc('progress.undo',restoreCmd)).reopened_count,2);
+ assert.equal((await list()).current_stage,'IN_TRANSIT');
+ assert.deepEqual((await list()).arrivals.map(a=>a.member_name),['B']);
+ const pick={expectedEventId:transit,reopenIds:[legacyCards.find(a=>a.member_name==='B').id]};
+ await user('one');await assert.rejects(rpc('arrival.reopen',pick),/车主/);
+ await user('owner');
+ await assert.rejects(rpc('arrival.reopen',{...pick,reopenIds:[randomUUID()]}),/到货记录已变化/);
+ await assert.rejects(rpc('arrival.reopen',{...pick,expectedEventId:former.id}),/进度已变化/);
+ assert.equal((await rpc('arrival.reopen',pick)).reopened_count,1);
+ assert.equal((await list()).arrivals.length,0);
+ const markedAgain=await add('PARTIAL_ARRIVED',{arrivals:[card]});
+ await rpc('arrival.mark',manual);
+ const allAgain=await add('ARRIVED');
+ const manualId=(await list()).arrivals.find(a=>a.member_name==='B').id;
+ await assert.rejects(rpc('progress.undo',{expectedEventId:allAgain.id,reopenIds:[manualId]}),/到货记录已变化/);
+ await rpc('progress.undo',{expectedEventId:allAgain.id});
+ assert.equal((await list()).arrivals.length,2);
+ await rpc('progress.undo',{expectedEventId:markedAgain.id});
+ const direct=await add('ARRIVED');
+ assert.equal((await rpc('progress.undo',{expectedEventId:direct.id,reopenIds:[manualId]})).reopened_count,3);
+ assert.equal((await list()).arrivals.length,0);
+ await assert.rejects(db.query('select * from cl_web_arrival_undo_log'),/permission denied/);
+ await db.exec('reset role');
+ assert.equal((await db.query("select count(*)::int n from cl_web_arrival_undo_log where snapshot->>'id'=any($1::text[])",[legacyCards.map(a=>a.id)])).rows[0].n,3);
+ await db.exec('set role authenticated');
+ console.log('PASS untagged legacy repeat, stale & foreign corrections, selected reopen, partial re-entry and archived records');
  await rpc('progress.skip',{stage:'ARRIVED',note:'整批'});
  await db.exec("reset role; update cl_web_arrivals set status='SHIPPED' where member_name='A'; set role authenticated");
  await assert.rejects(rpc('progress.undo'),/发货流程/);

@@ -35,7 +35,7 @@ test('D1 progress is sequential and ARRIVED bulk-creates per-card arrivals',()=>
 test('D1 frontend exposes owner progress and member arrival views',()=>{
  for(const token of ['打开采购与到货','记录采购进度','标记到货','我的到货','d1Rpc','progress.list','arrival.mark'])assert.ok(ui.includes(token)||app.includes(token),token);
  assert.match(app,/fulfillmentEntry\(c\)/);
- assert.match(html,/fulfillment\.js\?v=d1-4-1-20261222/);
+ assert.match(html,/fulfillment\.js\?v=d1-4-2-20261222/);
  assert.match(ui,/记录下一节点/);
  assert.match(ui,/d1-partial-choice/);
  assert.match(ui,/nextStages/);
