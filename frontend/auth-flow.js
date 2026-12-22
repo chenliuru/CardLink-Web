@@ -27,7 +27,7 @@ function createSessionManager(auth,{storage,storageKey='cardlink:had-session',cl
   const remaining=Number(session?.expires_in);return session?.expires_in!=null&&Number.isFinite(remaining)&&remaining<300;
  }
  async function read(work){try{return await work();}catch(error){return {error};}}
- function fail(){remember(false);throw Error('暂时无法恢复登录状态，请检查网络后重试。');}
+ function fail(){throw Error('暂时无法恢复登录状态，请检查网络后重试。');}
  async function restoreOnce(){
   const initial=await read(()=>auth.getSession());
   const first=initial?.data?.session;

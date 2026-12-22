@@ -106,6 +106,7 @@ async function viewOwnerPaymentForCar(car){
  await askDialog({title:'车主收款信息',message:'仅用于线下转账，请自行核对收款账号。',summary,confirmLabel:'关闭'});
 }
 async function paymentSettingsPage(){
+ setPageMode('app');
  const current=await c24Rpc('payment.get',{ownerUid:me.uid});
  const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如：微信转账 备注卡Link'});
  const note=textArea('payment-note',current.note||'',1000);
@@ -138,6 +139,7 @@ async function createExtraBill(source,refresh){
  await c24Rpc('extra.create',{sourceBillId:source.id,amountCents:cents,title:title.value,instruction:instruction.value,dueAt:dt.toISOString(),commandId:crypto.randomUUID()});await refresh();tell('补款账单已创建。');
 }
 async function billsPage(view='member',carId=null){
+ setPageMode('app');
  const payload={view,...(carId?{carId}:{} )};
  const list=await billRpc('bills.list',payload);
  const refresh=()=>billsPage(view,carId);

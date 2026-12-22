@@ -1,0 +1,60 @@
+'use strict';
+// DOM regression using real project scripts, an in-memory RPC adapter and a mock image encoder.
+const {JSDOM}=require('jsdom');
+const assert=require('node:assert/strict');
+const read=name=>require('node:fs').readFileSync(__dirname+'/../frontend/'+name,'utf8');
+const dom=new JSDOM(read('index.html'),{runScripts:'outside-only',url:'https://example.test/'});
+const w=dom.window,d=w.document;
+w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+w.HTMLDialogElement.prototype.close=function(){this.open=false};
+const calls=[],image='data:image/jpeg;base64,/9j/2Q==';
+const model={is_owner:true,claims:[{claim_id:'a',set_no:1,member_ids:['A','B']}],events:[],arrivals:[],next_stages:['ORDERED']};
+w.stub={rpc:async(name,{p_action,p})=>{
+ if(p_action==='detail')return {data:{title:'测试车',owner_name:'车主'}};
+ if(p_action==='progress.list')return {data:model};
+ if(p_action==='orderproof.get')return {data:{image}};
+ calls.push({p_action,p});return {data:{}};
+}};
+const q=selector=>d.querySelector(selector);
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const click=async name=>{
+ const b=Array.from(d.querySelectorAll('button')).find(b=>b.textContent.includes(name));
+ assert(b,'找不到 '+name+'。'+d.body.textContent);
+ b.click();await tick();
+};
+async function main(){
+ w.eval([read('fulfillment.js'),read('app.js'),`
+ db=window.stub; imageData=async file=>file.encoded;
+ window.draw=()=>fulfillmentPage('car');
+ `].join('\n'));
+ await w.draw();assert(!d.body.textContent.includes('标记到货'));
+ await click('记录下一节点');await click('保存进度');
+ assert(q('dialog .action-error').textContent.includes('截图'));assert(!calls.length);
+ const input=q('#d1-order-proof-file');
+ let finish;const first=new Promise(resolve=>{finish=resolve});
+ const choose=encoded=>{
+  Object.defineProperty(input,'files',{value:[{encoded}],configurable:true});
+  input.dispatchEvent(new w.Event('change',{bubbles:true}));
+ };
+ choose(first);await click('保存进度');assert(q('dialog'));assert(!calls.length);
+ choose(image);await tick();finish('old');await tick();
+ assert.equal(q('dialog img').src,image);
+ await click('保存进度');assert.equal(calls[0].p.orderProof,image);
+ Object.assign(model,{current_stage:'ORDERED',events:[{stage:'ORDERED',order_proof:{id:'p'}}],next_stages:['IN_TRANSIT']});
+ await w.draw();await click('记录下一节点');await click('保存进度');
+ assert.equal(calls[1].p.stage,'IN_TRANSIT');
+ Object.assign(model,{current_stage:'IN_TRANSIT',next_stages:['PARTIAL_ARRIVED','ARRIVED']});
+ await w.draw();await click('记录采购进度');await click('保存进度');
+ assert(q('dialog .action-error').textContent.includes('至少'));
+ q('.d1-partial-choice').click();await click('保存进度');
+ assert.equal(calls[2].p.arrivals.length,1);assert.equal(calls[2].p.arrivals[0].memberName,'A');
+ await click('直接记录全部到货');await click('保存进度');assert.equal(calls[3].p.stage,'ARRIVED');
+ Object.assign(model,{current_stage:'ARRIVED',current_event_id:'event',next_stages:[],next_stage:'CLOSED'});
+ await w.draw();assert(!q('.d1-progress-actions .primary'));assert(d.body.textContent.includes('下一阶段为发货进度'));
+ await click('撤回最近节点');await click('确认撤回');assert.equal(calls[4].p.expectedEventId,'event');
+ model.is_owner=false;await w.draw();
+ assert(!q('.d1-progress-actions'));await click('查看下单截图');assert.equal(q('dialog img').src,image);
+ await click('关闭');
+ console.log('PASS required proof, image race, transit, partial selection, direct arrival, terminal UI, undo and participant view');
+}
+main().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>w.close());

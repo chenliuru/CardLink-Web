@@ -9,7 +9,7 @@ function setPageMode(mode){document.body.classList.toggle('auth-screen',mode==='
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
 // Application dialogs never expose the hosting domain as a browser prompt.
-function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='确认',danger=false}){
+function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='确认',danger=false,validate=null}){
  return new Promise((resolve,reject)=>{
   const previous=document.activeElement;
   const error=el('p',{class:'action-error',role:'alert'});
@@ -18,6 +18,8 @@ function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='�
   const confirm=el('button',{type:'button',class:danger?'primary action-danger':'primary',onClick:()=>{
    const value=reason?reason.value.trim():true;
    if(reason&&!value){error.textContent='请填写'+reasonLabel;reason.focus();return;}
+   const issue=validate?.();
+   if(issue){error.textContent=issue;return;}
    finish(value);
   }},confirmLabel);
   const dialog=el('dialog',{class:'claim-dialog action-dialog','aria-labelledby':'action-dialog-title','aria-describedby':'action-dialog-desc'},
@@ -31,6 +33,7 @@ function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='�
   dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
   dialog.addEventListener('close',()=>finish(null));
   if(reason)reason.addEventListener('input',()=>{error.textContent='';});
+  if(validate)dialog.addEventListener('change',()=>{error.textContent='';});
   document.body.append(dialog);
   try{dialog.showModal();}catch(e){dialog.remove();reject(e);}
  });
