@@ -263,3 +263,9 @@ footer{max-width:680px;color:#8a8498;margin-top:30px}
 .ship-proof-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .ship-proof-actions button{width:auto;margin:0}
 .ship-charge:has(.ship-proof-actions){flex-wrap:wrap}
+
+.proof-edit{background:#f6f4fa;border-radius:12px;padding:10px 12px;margin:10px 0}
+.proof-edit .bill-meta{margin:0}
+.proof-edit .bill-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.proof-edit .bill-actions button.quiet{margin:0;background:white;padding:8px 10px;font-weight:600}
+.proof-edit .bill-actions button:last-child{color:#973e36}

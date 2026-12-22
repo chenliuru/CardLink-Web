@@ -342,7 +342,7 @@ function parcelCard(s,view,settings){
  const charges=s.charges||[],multiple=charges.length>1,hasPaid=charges.some(x=>x.status==='PAID');
  const billAction=(b,idx)=>{
   const review=owner&&b.status==='PENDING_REVIEW',pay=!owner&&live&&['UNPAID','REJECTED'].includes(b.status);
-  const label=review?'补邮核款':pay?(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证'):'查看补邮单';
+  const label=review?'补邮核款':pay?(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证'):!owner&&b.status==='PENDING_REVIEW'?'管理付款凭证':'查看补邮单';
   const action=button(label,()=>openBill(b.id,pay),review||pay?'primary':'quiet');
   const controls=pay?el('div',{class:'ship-proof-actions'},button('查看补邮单',()=>openBill(b.id),'quiet'),action):action;
   if(!multiple)return controls;

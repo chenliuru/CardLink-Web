@@ -88,7 +88,14 @@ module.exports=async function d2UI(user,rpc,arrive,remove=false,custom=false){
    await click('驳回凭证');q('#action-reason').value='模拟重传';await click('确认驳回');await until(()=>!w.busy());
    await user('m');await w.draw('member');await click('重新上传凭证');assert(q('#bill-proof-file'));
    choose('03');await until(()=>q('.payment-preview img'));await click('提交待核款');await until(()=>!w.busy());
-   await click('查看补邮单');assert.equal(d.querySelectorAll('.bill-proof-row').length,2);
+   await click('管理付款凭证');assert.equal(d.querySelectorAll('.bill-proof-row').length,2);
+   await click('更换凭证');await click('返回');await until(()=>!w.busy());
+   await click('更换凭证');choose('04');await until(()=>q('.payment-preview img'));await click('确认更换');await until(()=>!w.busy());
+   assert.equal(d.querySelectorAll('.bill-proof-row').length,2);
+   await click('撤回凭证');await click('确认撤回');await until(()=>!w.busy());
+   assert.match(d.body.textContent,/待付款/);assert.equal(q('.proof-edit'),null);
+   await click('上传付款凭证');choose('05');await until(()=>q('.payment-preview img'));await click('提交待核款');await until(()=>!w.busy());
+   assert(q('.proof-edit'));console.log('PASS D2.3.2 DOM: manage, cancel change, replace, withdraw and re-upload on shipping bill');
    assert.match(d.body.textContent,/已驳回/);await click('‹ 返回发货单');
    console.log('PASS D2.3.1 proof upload: back, missing, invalid, slow image replaced, owner view, rejection and resubmission');
 

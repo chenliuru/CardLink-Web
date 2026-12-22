@@ -35,7 +35,8 @@ async function main(current=false){
  insert into cl_web_arrivals(id,car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
  values ('${f}','${c1}','${k1}','o','m','未到货',now()+interval '1 second',now()+interval '30 days');set role authenticated`);return f;};
  if(current){
-  await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec(sql('d2-3'));await db.exec('set role authenticated');
+  await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec(sql('d2-3'));await db.exec(sql('d2-3-2'));await db.exec(sql('d2-3-2'));await db.exec('set role authenticated');
+  await require('./d232.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   for(const [arrival,remove,custom] of [[arrive,false,true],[arrive,false,false],[null,true,false],[null,false,false]]){
    await db.exec('begin');
    await require('./d2-ui.cjs')(user,rpc,arrival,remove,custom);
@@ -118,7 +119,7 @@ async function main(current=false){
  await user('m');const x=await arrive();
  const legacy=await rpc('parcel.create',{...recipient,ids:[b],stockIds:[b,x],ruleRevision:3,expectedCents:1250});
  const old=await list('member');
- await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec('set role authenticated');
+ await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec(sql('d2-3-2'));await db.exec(sql('d2-3-2'));await db.exec('set role authenticated');
  assert.deepEqual(await list('member'),old.map(s=>({...s,catalog:null,quantities:null})));
  await user('o');await rpc('rules.save',{...rates,revision:3,catalog:[{name:'新卡套',unit_cents:300}]});
  await user('m');const oldParcel=(await list('member')).find(s=>s.id===legacy.id);
