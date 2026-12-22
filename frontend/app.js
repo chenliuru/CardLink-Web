@@ -116,10 +116,15 @@ function partitionCars(cars){
  }
  return {mine,participated,invited,owners:[...owners.values()]};
 }
-const notificationNames={PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_RECEIVED:'车员已确认收货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
+const notificationNames={
+ STORAGE_REQUEST:'收到囤货延期申请',STORAGE_APPROVED:'囤货延期已通过',STORAGE_REJECTED:'囤货延期已驳回',
+ STOCK_SOON:'囤货将在 3 天内到期',STOCK_EXPIRED:'囤货已到期',BILL_OVERDUE:'账单已逾期，请模拟付款',
+ PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_RECEIVED:'车员已确认收货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
 function messageTarget(n){
  const p=n.payload||{};
  if(!Object.hasOwn(notificationNames,n.kind))return null;
+ if(n.kind.startsWith('STORAGE_'))return p.extension_id?'extension':null;
+ if(n.kind.startsWith('STOCK_'))return p.arrival_id?'stock':null;
  if(n.kind.startsWith('SHIP_'))return p.parcel_id?'parcel':null;
  if(n.kind.startsWith('BATCH_'))return p.batch_id||p.bill_id?'batch':null;
  return p.bill_id?'bill':null;
@@ -133,6 +138,8 @@ function messageDetail(title,allLabel,showAll,refresh,content){
 async function openMessage(n,view){
  const target=messageTarget(n);
  if(!target)throw Error('这条消息没有关联单据。');
+ if(target==='extension')return extensionsPage(view,n.payload.extension_id);
+ if(target==='stock')return shippingPage('stock','ALL',n.payload.arrival_id);
  if(target==='parcel'){
   return messageParcelPage(n.payload.parcel_id,[view],n.kind==='SHIP_FEE',n.kind==='SHIP_RECEIVED');
  }
@@ -217,8 +224,8 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
   box.replaceChildren(el('div',{class:'car-line'},el('h2',{},inbox?'未读消息':'最近消息'),all),...rows.map(n=>{
    const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
    const receipt=n.kind==='SHIP_RECEIVED'&&target==='parcel';
-   const label=receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
-   const caption=receipt?(n.payload.user_name||'车员')+' 已确认收货 · 发货单 '+String(n.payload.parcel_id).slice(0,8):title;
+   const label=target==='extension'?'延期记录':target==='stock'?'囤货':receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
+   const caption=receipt?(n.payload.user_name||'车员')+' 已确认收货 · 发货单 '+String(n.payload.parcel_id).slice(0,8):title+(n.payload?.label?' · '+n.payload.label:'');
    const note=el('span',{},caption),time=el('small',{},formatTime(n.created_at));
    const body=target?el('button',{type:'button',class:'message-open',disabled:locked,
      'aria-label':caption+'，查看'+label,onClick:()=>run(()=>visit(n))},note,time,
@@ -239,7 +246,7 @@ async function viewingOwnCarAsMember(c){
 }
 function homeTasks(view){
  const owner=view==='owner';
- const bar=el('div',{class:owner?'todo-list':'todo-list member-tasks','aria-live':'polite'});
+ const bar=el('div',{class:'todo-list member-tasks','aria-live':'polite'});
  function task(key,title,unit,open){
   const value=el('strong',{},'…');
   const item=button([el('span',{},title,icon('go')),el('span',{},value,unit)],open,'todo-item');
@@ -257,6 +264,7 @@ function homeTasks(view){
   task('soon','即将到期','张',()=>shippingPage('stock','SOON'));
  const second=owner?task('send','待发货','个',()=>shippingPage('owner','已打包')):
   task('expired','已到期','张',()=>shippingPage('stock','EXPIRED'));
+ const approval=owner?task('extend','待审批延期','张',()=>extensionsPage('owner',null,'PENDING')):null;
  const receive=owner?null:task('receive','待收货','个',()=>shippingPage('member','待收货'));
  const retry=button('部分待办未加载，重试',load,'quiet');
  const box=el('section',{class:'home-tasks','aria-label':'待办事项'},
@@ -279,7 +287,12 @@ function homeTasks(view){
    if(!Number.isInteger(result?.count))throw Error('待收货数量加载失败');
    receive(result.count);
   };
-  await Promise.all([money().catch(()=>failed(bills)),shipping().catch(()=>failed(first,second)),
+  const pending=async()=>{
+   const result=await shipRpc('extension.count');
+   if(!Number.isInteger(result?.count))throw Error('延期申请加载失败');
+   approval(result.count);
+  };
+  await Promise.all([approval?pending().catch(()=>failed(approval)):null,money().catch(()=>failed(bills)),shipping().catch(()=>failed(first,second)),
    receive?receipts().catch(()=>failed(receive)):null]);
  }
  // Each request updates only its own panel, even if the user has switched roles.

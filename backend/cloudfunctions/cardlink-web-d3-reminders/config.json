@@ -1,0 +1,5 @@
+{
+  "triggers": [
+    {"name": "cardlinkD3Reminders", "type": "timer", "config": "0 */5 * * * * *"}
+  ]
+}

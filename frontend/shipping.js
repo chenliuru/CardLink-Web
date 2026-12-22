@@ -185,13 +185,17 @@ function stockDeadline(row,now=Date.now()){
  if(!Number.isFinite(remaining))return null;
  return remaining<0?'EXPIRED':remaining<=3*86400000?'SOON':null;
 }
-function stockSection(cards,now){
+function stockSection(cards,now,focusId){
  const selected=new Set(),inputs=[];
  const apply=button('申请发货',()=>shipRequest([...selected]),'primary');
+ const extend=button('申请延期',()=>requestExtension(cards.filter(x=>selected.has(x.id))),'quiet');
  const setAll=el('input',{type:'checkbox','aria-label':'全选此车主的小卡'});
  const sync=()=>{
   setAll.checked=selected.size===cards.length;setAll.indeterminate=selected.size>0&&!setAll.checked;
   apply.disabled=!selected.size;
+  const pending=cards.some(x=>x.pending&&selected.has(x.id));
+  extend.disabled=pending||!selected.size;
+  extend.textContent=pending?'请取消勾选待审批卡':'申请延期';
   apply.textContent=selected.size?'申请发货 · 已选 '+selected.size+' 张':'请选择小卡';
  };
  const cars=shipGroups(cards,'car_id');
@@ -202,15 +206,17 @@ function stockSection(cards,now){
     const check=el('input',{type:'checkbox',value:row.id});inputs.push(check);
     check.addEventListener('change',()=>{if(check.checked)selected.add(row.id);else selected.delete(row.id);sync();});
     const deadline=stockDeadline(row,now);
-    return el('label',{class:'ship-check ship-stock'},check,el('span',{},el('strong',{},'第'+row.set_no+'套 · '+row.member_name),
-     el('small',{},'到货 '+formatTime(row.arrived_at)),el('small',{class:deadline?'ship-urgent':''},d1FormatDue(row.storage_due_at))),
+    return el('label',{class:'ship-check ship-stock'+(row.id===focusId?' focus-stock':''),tabindex:row.id===focusId?'-1':null},check,el('span',{},el('strong',{},'第'+row.set_no+'套 · '+row.member_name),
+     el('small',{},'到货 '+formatTime(row.arrived_at)),
+     row.original_due_at?el('small',{},'首次延期前 '+formatTime(row.original_due_at)):null,
+     row.pending?el('small',{class:'pending-note'},'延期审批中 · 加入发货单后申请失效'):null,el('small',{class:deadline?'ship-urgent':''},d1FormatDue(row.storage_due_at))),
      deadline?el('span',{class:'tag bill-overdue'},deadline==='EXPIRED'?'已到期':'即将到期'):null);
    }));
  });
  setAll.addEventListener('change',()=>{for(const x of inputs){x.checked=setAll.checked;if(x.checked)selected.add(x.value);else selected.delete(x.value);}sync();});
  sync();
  return el('section',{class:'share-area ship-group'},el('div',{class:'car-line'},el('h2',{},cards[0].owner_name),
-   el('label',{class:'ship-check'},setAll,'全选 '+cards.length+' 张')),el('p',{class:'bill-meta'},cars.length+' 个车次 · 可合并为一个包裹'),sections,apply);
+   el('label',{class:'ship-check'},setAll,'全选 '+cards.length+' 张')),el('p',{class:'bill-meta'},cars.length+' 个车次 · 可合并为一个包裹'),sections,el('div',{class:'stock-actions'},extend,apply));
 }
 function shippingCredit(charges){
  return charges.reduce((sum,b)=>sum+(b.credit||0),0);
@@ -411,14 +417,19 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    live&&(owner||state!=='PACKED')?button('修改地址',()=>address(true),'quiet'):null,
    canCancel?button('取消发货单',cancel,'quiet'):null));
 }
-async function shippingPage(view='stock',initial='ALL'){
+function storageNav(role,current){
+ const tabs=role==='owner'?[['owner','发货管理'],['extensions','延期审批']]:
+  [['stock','我的囤货'],['member','我的发货单'],['extensions','延期记录']];
+ return sectionTabs(tabs,current,key=>key==='extensions'?extensionsPage(role):shippingPage(key),'囤货与发货分类');
+}
+async function shippingPage(view='stock',initial='ALL',focusId=null){
  let current=initial;
  const refresh=()=>shippingPage(view,current);
  setPageMode('app');
  const owner=view==='owner',storage=view==='stock';
  const [data,settings]=await Promise.all([storage?shipRpc('stock.list'):shipRpc('parcel.list',{view}),storage?null:shipRpc('rules.get')]);
  route();setMainArea('ship',owner?'owner':'member');
- const nav=owner?null:sectionTabs([['stock','我的囤货'],['member','我的发货单']],view,shippingPage,'囤货与发货分类');
+ const nav=storageNav(owner?'owner':'member',view);
  const content=[];
  if(storage){
   const options=[['ALL','全部囤货（'+data.length+' 张）'],['SOON','即将到期（3 天内）'],['EXPIRED','已到期']];
@@ -432,7 +443,7 @@ async function shippingPage(view='stock',initial='ALL'){
     .sort((a,b)=>Date.parse(a.storage_due_at)-Date.parse(b.storage_due_at));
    const empty=current==='ALL'?'暂无可申请的小卡。已提交的包裹请在“我的发货单”查看。':
     current==='SOON'?'未来 3 天内没有即将到期的小卡。':'暂无已到期的小卡。';
-   cards.replaceChildren(...(shown.length?shipGroups(shown,'owner_uid').map(rows=>stockSection(rows,now)):
+   cards.replaceChildren(...(shown.length?shipGroups(shown,'owner_uid').map(rows=>stockSection(rows,now,focusId)):
     [el('p',{class:'empty'},empty)]));
    if(cards.isConnected){thumbObserver?.disconnect();loadCarThumbnails();}
   };
@@ -447,7 +458,7 @@ async function shippingPage(view='stock',initial='ALL'){
   });
   render();
   content.push(el('div',{class:'stock-tools'},filter,data.length?button('追加到已有发货单 ›',()=>shippingPage('member'),'quiet append-link'):null),
-   el('p',{class:'ship-intro'},'同一车主的不同车次可以合邮，到期后仍可申请。'),cards);
+   el('p',{class:'ship-intro'},'勾选同一车主的小卡即可申请延期或合邮。到期后仍可申请。'),cards);
  }else{
   if(owner){
    const r=settings.rule;
@@ -481,5 +492,74 @@ async function shippingPage(view='stock',initial='ALL'){
  }
  panel(pageTitle(owner?'发货管理':'囤货与发货',refresh),nav,content);
  if(storage)loadCarThumbnails();
+ if(focusId){
+  const row=document.querySelector('.focus-stock');
+  if(row){row.focus();row.scrollIntoView?.({block:'center'});return;}
+  tell('该小卡已移出囤货，可查看我的发货单。');
+ }
  window.scrollTo(0,0);
+}
+
+async function requestExtension(rows){
+ const days=input('extend-days','7','number',{min:1,max:90,step:1,inputmode:'numeric'});
+ const reason=el('textarea',{id:'extend-reason',maxlength:300,rows:2,placeholder:'选填，请勿填写真实地址或付款信息'});
+ const dates=el('ul',{class:'extension-dates'});
+ const valid=()=>/^(?:[1-9]|[1-8][0-9]|90)$/.test(days.value);
+ const preview=()=>{
+  const now=Date.now();
+  dates.replaceChildren(...rows.map(row=>el('li',{},shipLine(row),el('small',{},'当前 '+formatTime(row.storage_due_at)),
+   valid()?el('strong',{},'预计延至 '+formatTime(Math.max(now,Date.parse(row.storage_due_at))+Number(days.value)*86400000)):null)));
+ };
+ days.addEventListener('input',preview);preview();
+ if(!await askDialog({title:'申请囤货延期 · '+rows.length+' 张',
+   message:'未到期从现有期限顺延，已到期从提交时算起。车主逐张审批，通过后生效。待审批期间加入发货单会自动结束申请。',
+   summary:el('div',{},field('延期天数（1–90 天）',days),dates,field('申请原因',reason)),
+   validate:()=>valid()?'':'请输入 1 至 90 天的整数',confirmLabel:'提交申请'}))return;
+ await shipRpc('extension.request',{ids:rows.map(x=>x.id),days:Number(days.value),reason:reason.value.trim()});
+ await extensionsPage('member',null,'PENDING');
+ tell('已提交 '+rows.length+' 张小卡的延期申请。');
+}
+async function extensionsPage(view,focusId=null,initial='ALL'){
+ const owner=view==='owner',rows=await shipRpc('extension.list',{view});
+ const labels={PENDING:'待审批',APPROVED:'已通过',REJECTED:'已驳回',WITHDRAWN:'已撤回',VOID:'已失效'};
+ if(focusId&&!rows.some(r=>r.id===focusId))throw Error('找不到对应的延期申请，请刷新消息。');
+ const filter=select('extension-filter',[['ALL','全部记录'],...Object.entries(labels).map(([id,name])=>
+  [id,name+'（'+rows.filter(r=>r.state===id).length+'）'])],initial);
+ filter.setAttribute('aria-label','筛选延期记录');
+ const list=el('div',{class:'extension-list'});
+ const refresh=()=>extensionsPage(view,null,filter.value);
+ async function decide(row,action,title){
+  const reason=await askDialog({title:title+'？',message:shipLine(row),
+   summary:el('div',{},'申请延至 '+formatTime(row.requested_until)),
+   reasonLabel:action==='reject'?'驳回原因':null,confirmLabel:'确认'+title,danger:action!=='approve'});
+  if(!reason)return;
+  await shipRpc('extension.'+action,{id:row.id,reason:typeof reason==='string'?reason:''});
+  await refresh();tell(title+'成功。');
+ }
+ function card(row){
+  const pending=row.state==='PENDING',active=row.id===focusId;
+  return el('article',{class:'share-area extension-card'+(active?' focus-stock':''),tabindex:active?'-1':null},
+   el('div',{class:'car-line'},el('strong',{},shipLine(row)),el('span',{class:'tag '+(pending?'bill-overdue':'')},labels[row.state])),
+   el('p',{class:'bill-meta'},(owner?'车员 '+row.user_name:'车主 '+row.owner_name)+' · '+formatTime(row.created_at)+' 申请'),
+   el('div',{class:'extension-range'},el('span',{},'原期限 '+formatTime(row.prior_due)),
+    el('strong',{},(row.state==='APPROVED'?'已延至 ':'申请至 ')+formatTime(row.requested_until)+' · '+row.days+' 天')),
+   row.reason?el('p',{},'申请原因　'+row.reason):null,
+   row.decision_note?el('p',{},(row.state==='REJECTED'?'驳回原因　':'')+row.decision_note):null,
+   pending?el('div',{class:'bill-actions'},owner?[
+    button('通过延期',()=>decide(row,'approve','通过延期'),'primary'),
+    button('驳回',()=>decide(row,'reject','驳回'),'quiet')]:
+    button('撤回申请',()=>decide(row,'withdraw','撤回申请'),'quiet')):
+    el('small',{},formatTime(row.handled_at)+' '+labels[row.state]));
+ }
+ const render=()=>{
+  const filtered=rows.filter(r=>filter.value==='ALL'||r.state===filter.value);
+  list.replaceChildren(...filtered.map(card));
+  if(!filtered.length)list.append(el('p',{class:'empty'},filter.value==='PENDING'?'暂无待审批申请。':'暂无符合条件的延期记录。'));
+ };
+ filter.addEventListener('change',render);render();
+ setPageMode('app');route();setMainArea('ship',view);
+ panel(pageTitle(owner?'延期审批':'延期记录',refresh),storageNav(view,'extensions'),
+  el('div',{class:'stock-tools'},filter,owner?null:button('去囤货选卡 ›',()=>shippingPage('stock'),'quiet')),list);
+ const focused=list.querySelector('.focus-stock');
+ if(focused){focused.focus();focused.scrollIntoView?.({block:'center'});}else window.scrollTo(0,0);
 }
