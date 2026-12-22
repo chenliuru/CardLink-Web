@@ -672,3 +672,11 @@ body:has(.finder[open]){overflow:hidden}
 .bill-notices:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .bill-notices button{padding:6px 12px;min-height:36px;font-size:13px;color:#874415;background:#fff3e7;border:1px solid #efd7c1;border-radius:9px}
 .bill-notices button[aria-pressed=true]{background:#f1edff;color:#5638af;border-color:#cfc2ff}
+
+.car-overview h1,.record-number{overflow-wrap:anywhere}
+.tool.car-payment{display:flex;width:100%;min-height:44px;padding:10px 14px;gap:9px;background:#f1eeff;color:#5138a9;font-size:14px;font-weight:600;border:1px solid #e4ddff;border-radius:12px}
+.car-payment .ico:last-child{margin-left:auto}
+.car-payment+.detail-tools{margin-top:8px}
+.record-number{font-size:13px;color:var(--muted);margin-block:8px}
+.record-number summary{cursor:pointer}
+.record-number small{display:block;user-select:all;margin-top:5px}

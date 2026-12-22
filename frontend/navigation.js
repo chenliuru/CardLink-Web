@@ -150,7 +150,7 @@ function openFinder(){
  const options=[
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
-  ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明',null,'info'],
+  ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式'),null,'info'],
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['车次','待办事项','首页 工作台',()=>home(activeRole)],
   ['车主管理','订单管理','车员 认领明细 订单号 取消认领 已到货 待收款',()=>ordersPage('owner')],
@@ -183,7 +183,7 @@ function openFinder(){
  async function chooseCar(title,section){
   previousQuery=search.value;const data=await finderCars();if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
-  cars=data.filter(c=>{
+  const visible=data.filter(c=>{
    if(owner?!c.is_owner:c.is_owner&&!c.is_participant)return false;
    if(section==='arrival')return Number(c.set_count)>0&&(c.is_owner||c.is_participant);
    if(!admin)return true;
@@ -191,8 +191,10 @@ function openFinder(){
    if(section==='copy')return true;
    if(section==='expand'&&(c.set_count>=100||Date.parse(c.cutoff)<=Date.now()))return false;
    return c.set_count>0;
-  })
-   .map(c=>['选择车次',c.title,c.artist+' · '+c.owner_name+' · '+c.id.slice(0,8),()=>section==='arrival'?fulfillmentPage(c.id):detail(c.id,false,admin?'manage':section,section)]);
+  });
+  const titles=carTitles(visible);
+  cars=visible.map(c=>['选择车次',titles.get(c.id),c.artist+' · '+c.owner_name,
+   ()=>section==='arrival'?fulfillmentPage(c.id):detail(c.id,false,admin?'manage':section,section,null,titles.get(c.id))]);
   heading.textContent=title;search.value='';search.placeholder='搜索车次、团体或车主';draw();search.focus();
  }
  function draw(){

@@ -12,6 +12,11 @@ function shipGroups(items,key){
  }
  return [...groups.values()];
 }
+function parcelSource(s){
+ const cars=new Map(s.items.map(x=>[x.car_id,x.car_title]));
+ const first=cars.values().next().value;
+ return first?first+(cars.size>1?' 等 '+cars.size+' 个车次':''):'合邮包裹';
+}
 function shipLine(x){return x.car_title+' · 第'+x.set_no+'套 · '+x.member_name;}
 // Reuse the same form nodes when the member goes back from the proof step.
 async function shipCheckout(form,render,quote){
@@ -241,7 +246,7 @@ async function removeCards(s,refresh){
  };
  checks.forEach(c=>c.addEventListener('change',update));update();
  const ok=await askDialog({title:'移除小卡',message:'选择要放回囤货的小卡。到货时间和囤货期限保留，打包前还能重新追加。',
-  summary:el('div',{},el('strong',{},s.owner_name+' · 发货单 '+s.id.slice(0,8)),
+  summary:el('div',{},el('strong',{},s.owner_name+' · '+parcelSource(s)),
    s.items.map((x,i)=>el('label',{class:'ship-check ship-stock'},checks[i],shipLine(x))),picker.nodes,preview),
   validate:()=>!selected().length?'请勾选要移回囤货的小卡。':selected().length===s.items.length?keepOne:picker.validate(),confirmLabel:'确认移除'});
  if(!ok)return;
@@ -273,7 +278,7 @@ async function appendCards(s,refresh){
  }
  choices.forEach(c=>c.addEventListener('change',update));
  all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});
- const payment=await shipCheckout({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，只补新增费用。',
+ const payment=await shipCheckout({title:'追加小卡',message:'车主 '+s.owner_name+' · '+parcelSource(s)+'。沿用本单地址和计费规则，只补新增费用。',
   summary:el('div',{},el('label',{class:'ship-check'},all,'全选可追加的 '+choices.length+' 张'),
    s.addable.map((x,i)=>el('label',{class:'ship-check ship-stock'},choices[i],el('span',{},shipLine(x),el('small',{},'到货 '+formatTime(x.arrived_at))))),picker.nodes,preview),
   validate:()=>ids().length?picker.validate():'请至少选择一张小卡。',confirmLabel:'确认追加'},update,()=>({
@@ -422,7 +427,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
   const ok=await askDialog({title:'确认收到这个包裹？',
    message:'请先核对快递单号和全部小卡。确认后整笔发货单将完成，无法撤回。',
    summary:el('div',{},el('strong',{},s.carrier+' · '+s.tracking),
-    el('p',{},'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+' · 共 '+s.items.length+' 张'),
+    el('p',{},'车主 '+s.owner_name+' · '+parcelSource(s)+' · 共 '+s.items.length+' 张'),
     el('ul',{class:'ship-lines'},s.items.map(x=>el('li',{},shipLine(x))))),
    confirmLabel:'确认收货'});
   if(!ok)return;
@@ -466,7 +471,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
  const canCancel=live&&s.bill_status!=='PENDING_REVIEW'&&(owner||state!=='PACKED'&&!hasPaid);
  return el('article',{class:'share-area ship-parcel'},
   el('div',{class:'car-line'},el('h2',{},(owner?'车员 · '+s.user_name:'车主 · '+s.owner_name)),el('span',{class:'tag'},shipStatus(s,view))),
-  el('p',{class:'bill-meta'},'发货单 '+s.id.slice(0,8)+' · '+formatTime(s.created_at)),
+  el('p',{class:'bill-meta'},'申请时间 · '+formatTime(s.created_at)),
   el('details',{class:'ship-manifest',open:live},el('summary',{},new Set(s.items.map(x=>x.car_id)).size+' 个车次 · '+s.items.length+' 张小卡'),
    el('ul',{class:'ship-lines'},s.items.map(x=>el('li',{},shipLine(x),x.added_at?el('small',{class:'ship-added'},'追加'):null)))),
   shipMaterialList(s),
@@ -478,6 +483,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
   state!=='CANCELLED'&&shippingCredit(charges)?el('div',{class:'bill-warning'},'移除小卡后有 '+cash(shippingCredit(charges))+' 差额待处理。'+
     (charges.some(x=>x.credit&&x.status==='PENDING_REVIEW')?'待核款凭证按原金额保留，驳回后按新金额重提。':'')+
     (owner?'请在对应补邮单核对并标记处理结果。':'请与车主核对。')+'系统不会自动退款。'):null,
+  recordNumber('发货单编号',s.id),
   multiple?el('div',{class:'ship-charges'},charges.map(billAction)):null,
   !owner&&s.addable?.length?el('div',{class:'ship-offer'},el('strong',{},'还有 '+s.addable.length+' 张可一起寄'),
     button('追加小卡',()=>appendCards(s,refresh),'quiet')):null,
@@ -551,7 +557,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
     const q=search.value.trim().toLowerCase();
     const shown=data.filter(s=>(filter.value==='ALL'||filter.value===parcelProgress(s,view))&&[s.id,shipStatus(s,view),parcelProgress(s,view),s.state==='PACKED'?'待发货':'',s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
     holder.replaceChildren(...shown.map(s=>orderRow((owner?s.user_name:s.owner_name)+' · '+s.items.length+' 张小卡',
-     [s.id.slice(0,8),s.tracking||s.items[0]?.car_title,!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
+     [parcelSource(s),s.tracking||formatTime(s.created_at).replace(/:\d\d$/,''),!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
      s.bill_id?cash(s.postage+s.material):'',shipStatus(s,view),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings,refresh),current==='待收货'&&shown.length===1)));
     if(!shown.length){
      const done=!q&&current==='待收货';
