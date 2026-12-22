@@ -172,6 +172,7 @@ function fulfillmentTimeline({events=[],current_stage,current_event_id}){
 async function fulfillmentPage(carId){
  setPageMode('app');
  const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
+ setMainArea('car');
  const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
  const timeline=fulfillmentTimeline(data);
  const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{
@@ -187,5 +188,5 @@ async function fulfillmentPage(carId){
 }
 function fulfillmentEntry(c){
  if(!c||Number(c.set_count)===0)return null;
- return el('div',{class:'share-area d1-entry'},el('h2',{},'采购与到货'),el('p',{},c.is_owner?'记录采购进度并登记每张小卡到货。':'查看车次采购进度和你已到货的小卡。'),button('打开采购与到货',()=>fulfillmentPage(c.id),'quiet'));
+ return toolButton('box','采购与到货',()=>fulfillmentPage(c.id),'quiet');
 }

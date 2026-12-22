@@ -9,7 +9,7 @@ test('D2.3.1 ordinary, combined and overdue shipping bills use the selected prev
  const calls=[],jpeg='data:image/jpeg;base64,/9j/3Q==';
  w.stub={rpc:async(_,{p_action,p})=>{calls.push({p_action,p});return {data:{total_cents:330}}}};
  try{
-  w.eval(['car-flow.js','billing.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=billCard;window.batch=submitBatch;imageData=async()=>'+JSON.stringify(jpeg)+';');
+  w.eval(['car-flow.js','billing.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=billCard;window.batch=submitBatch;imageData=async()=>'+JSON.stringify(jpeg)+';');
   for(const kind of ['CARD','SHIPPING','BATCH']){
    calls.length=0;
    const b={kind,id:'demo',title:'模拟单',owner_name:'车主',overdue:true,active_cents:330,original_cents:330,status:'UNPAID',due_at:new Date().toISOString()};
@@ -44,7 +44,7 @@ test('D2.3.2 batch controls disclose all bills and never appear for owners or se
  const calls=[],jpeg='data:image/jpeg;base64,/9j/3Q==';
  w.stub={rpc:async(_,{p_action,p})=>{calls.push({p_action,p});return {data:{image:jpeg}}}};
  try{
-  w.eval(['car-flow.js','billing.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=billCard;imageData=async()=>'+JSON.stringify(jpeg)+';');
+  w.eval(['car-flow.js','billing.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=billCard;imageData=async()=>'+JSON.stringify(jpeg)+';');
   const batch={id:'merged',submitted_cents:800,bills:[{bill_id:'a',title:'卡款一',active_cents:500},{bill_id:'b',title:'补款二',active_cents:300}]};
   const b={kind:'CARD',id:'a',title:'卡款一',owner_name:'车主',active_cents:500,original_cents:500,status:'PENDING_REVIEW',pending_batch:batch,due_at:new Date().toISOString()};
   const refresh=async()=>{};

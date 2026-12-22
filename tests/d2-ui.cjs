@@ -56,7 +56,7 @@ module.exports=async function d2UI(user,rpc,arrive,remove=false,custom=false){
   await click(action+'并上传凭证');await until(()=>!w.busy());
  }
  try{
-  w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=shippingPage;window.busy=()=>working;');
+  w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=shippingPage;window.busy=()=>working;');
   await user('o');await w.draw('owner');await click('设置规则');
   q('#ship-base').value='6';q('#ship-remote').value='12';if(custom){
    assert.equal(q('#ship-mode').value,'custom');

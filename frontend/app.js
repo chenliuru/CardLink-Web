@@ -4,7 +4,7 @@ let auth,db,flow,sessionManager,me,activeSessionUser,working=false,countdown,thu
 function el(tag,props={},...children){const n=document.createElement(tag);for(const [k,v] of Object.entries(props)){if(k==='onClick')n.addEventListener('click',v);else if(k==='onSubmit')n.addEventListener('submit',v);else if(k==='class')n.className=v;else if(v!==false&&v!=null)n.setAttribute(k,v===true?'':String(v));}for(const child of children.flat(Infinity)){if(child!=null)n.append(child instanceof Node?child:document.createTextNode(String(child)));}return n;}
 function button(label,fn,cls=''){return el('button',{type:'button',class:cls,onClick:()=>run(fn)},label);}
 function field(label,input){return [el('label',{for:input.id},label),input];}
-function panel(...items){clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));}
+function panel(...items){clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));if(window.scrollY)window.scrollTo(0,0);}
 function setPageMode(mode){document.body.classList.toggle('auth-screen',mode==='auth');document.body.classList.toggle('app-screen',mode!=='auth');}
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
@@ -39,18 +39,21 @@ function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='�
  });
 }
 function login(){
- setPageMode('auth');
+ clearNav();setPageMode('auth');
  me=null;activeSessionUser=null;logout.hidden=true;const email=el('input',{id:'email',type:'email',autocomplete:'email',placeholder:'name@example.com',maxlength:150}),otp=el('input',{id:'otp',type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,placeholder:'6 位验证码'}),consent=el('input',{type:'checkbox',id:'consent'});
  const send=button('获取验证码',async()=>{await flow.send(email.value,consent.checked);updateSend();tell('验证码已提交发送，请检查收件箱及垃圾邮件。');});
  const updateSend=()=>{const sec=flow.remaining();send.disabled=sec>0;send.textContent=sec?sec+' 秒后重发':'获取验证码';};
  const form=el('form',{onSubmit:event=>{event.preventDefault();run(async()=>{await flow.verify(email.value,otp.value,consent.checked);otp.value='';await start();});}},...field('邮箱',email),el('label',{for:'otp'},'验证码'),el('div',{class:'row'},otp,send),el('label',{class:'consent',for:'consent'},consent,'同意使用邮箱由腾讯云 CloudBase 完成登录验证。邮箱不向其他车员公开。'),el('button',{type:'submit',class:'primary'},'登录 / 注册'));
- panel(el('h1',{},'欢迎使用 CardLink'),el('p',{},'通过邮箱验证码登录。在同一浏览器内保留登录状态，最长30天；换设备或退出后需重新验证。'),form);
+ panel(el('div',{class:'login-art','aria-hidden':'true'},el('i'),el('i'),el('i')),
+  el('h1',{},'欢迎使用 CardLink'),el('p',{},'小卡拼车助手 · 使用邮箱验证码登录'),form,
+  el('small',{class:'auth-note'},'同一浏览器内最长保持登录 30 天，换设备或退出后需重新验证。'));
  updateSend();countdown=setInterval(updateSend,1000);
 }
 async function rpc(action,params={}){if(!['me','profile'].includes(action))throw Error('此阶段未开放业务操作');const res=await db.rpc('cl_beta',{p_action:action,p:params});if(res.error)throw Error(res.error.message||'身份服务暂不可用');return res.data;}
 async function start(){
  const session=await sessionManager.restore();if(!session){login();return;}
  activeSessionUser=session.user?.id||session.user?.uid||null;
+ if(navUser)clearNav();
  logout.hidden=false;
  try{me=await rpc('me');}catch(err){const waiting=String(err.message).includes('内测资格');const uid=session.user?.id||session.user?.uid||'';panel(el('h1',{},waiting?'等待内测开通':'身份服务暂不可用'),el('p',{},waiting?'邮箱已登录。请向管理员提供账号编号，开通内测资格后重试。':'登录已建立，但身份服务没有返回正常结果。'),uid?el('div',{class:'status'},'账号编号：'+uid):null,button('重新检查',start,'primary'));return;}
  if(!me?.uid)throw Error('身份服务没有返回账号编号');
@@ -85,7 +88,13 @@ function formatTime(value){return new Date(value).toLocaleString('zh-CN',{timeZo
 const cash=n=>CardLinkCars.money(n);
 function groupCard(c){
  const thumb=el('div',{class:'car-thumb','data-car-id':c.id,'data-title':c.title},'加载卡面…');
- return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},thumb,el('div',{class:'car-card-info'},el('div',{class:'car-card-heading'},el('strong',{},c.title),Number(c.set_count)===0?el('span',{class:'tag'},'已取消'):Date.parse(c.cutoff)<=Date.now()?el('span',{class:'tag'},'已截车'):null,c.is_participant&&!c.is_owner?el('span',{class:'tag participation-tag'},'曾参与'):null),el('p',{},c.artist+' · '+c.set_count+'套 · '+cash(c.total_cents)+'/套'),el('small',{},'车主：'+c.owner_name),el('small',{},'截车 '+formatTime(c.cutoff))));
+ const closed=Number(c.set_count)===0,ended=Date.parse(c.cutoff)<=Date.now();
+ const cutoff=formatTime(c.cutoff).replace(/:\d\d$/,'');
+ return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id))},thumb,
+  el('div',{class:'car-card-info'},el('div',{class:'car-card-heading'},el('strong',{},c.title),
+   el('span',{class:'tag '+(closed||ended?'muted-tag':'live-tag')},closed?'已取消':ended?'已截车':'未截车')),
+   el('p',{},(c.is_invited&&!c.followed_owner_ref&&!c.is_participant&&!c.is_owner?c.owner_name+' · ':'')+c.artist+' · '+c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
+   el('small',{},closed?'已停止认领':cutoff+' 截车')),icon('go'));
 }
 function loadCarThumbnails(){
  const holders=[...root.querySelectorAll('.car-thumb')];
@@ -136,7 +145,7 @@ async function unreadMessages(){
  const rows=await c24Rpc('notifications.list',{limit:5,unreadOnly:true});
  return rows.filter(n=>!n.read_at);
 }
-function homeMessages(messages){
+function homeMessages(messages,inbox=false){
  if(!messages.length)return null;
  const box=el('section',{class:'share-area home-messages','aria-label':'消息'});
  // Several rows can be read quickly. Refill only after the last write finishes.
@@ -149,6 +158,7 @@ function homeMessages(messages){
    await openMessage(n);
    try{
     await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});
+    if(current.length===1)setUnread(false);
    }catch{
     tell('已打开单据，但未能标记已读。可返回首页重试。');
    }
@@ -201,11 +211,12 @@ function homeMessages(messages){
  function render(){
   const rows=current.filter(n=>!pending.has(n.id));
   box.hidden=!rows.length;
+  if(box.isConnected&&!pending.size)setUnread(rows.length>0);
   const locked=readingAll||!!opening,busy=locked||pending.size>0;
   box.setAttribute('aria-busy',String(busy));
   const all=el('button',{type:'button',class:'quiet read-all',disabled:busy,onClick:markAll,
    title:'标记当前账号的全部未读消息，包括未展示的消息'},readingAll?'标记中…':'全部已读');
-  box.replaceChildren(el('div',{class:'car-line'},el('h2',{},'消息'),all),...rows.map(n=>{
+  box.replaceChildren(el('div',{class:'car-line'},el('h2',{},inbox?'未读消息':'最近消息'),all),...rows.map(n=>{
    const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
    const label=target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
    const note=el('span',{},title),time=el('small',{},formatTime(n.created_at));
@@ -215,13 +226,18 @@ function homeMessages(messages){
    return el('div',{class:'status'},body,el('button',{type:'button',class:'quiet mark-one',
     disabled:locked,onClick:()=>markRead(n)},'标记已读'));
   }));
+  if(!inbox&&rows.length>1)box.append(button('查看消息 ›',inboxPage,'quiet inbox-link'));
+  if(inbox&&rows.length===5)box.append(el('small',{class:'feed-hint'},'显示最近 5 条，读完自动补充。全部已读会处理所有未读消息。'));
  }
  render();
  return box;
 }
 async function home(){
  setPageMode('app');
- route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await unreadMessages();}catch{}
+ const cars=await b2Rpc('list'),groups=partitionCars(cars);
+ let notifications=[],noticeFailed=false;
+ try{notifications=await unreadMessages();}catch{noticeFailed=true;}
+ route();setMainArea('car');if(!noticeFailed)setUnread(notifications.length>0);
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
   return el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
@@ -229,13 +245,21 @@ async function home(){
  const participatedOwners=new Map();
  groups.participated.forEach(car=>{const key=car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
  const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
- const notificationBox=homeMessages(notifications);
- panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),notificationBox,button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的囤货',()=>shippingPage('stock')),button('我的发货单',()=>shippingPage('member')),button('我的账单',()=>billsPage('member')),groups.mine.length?button('车主发货',()=>shippingPage('owner')):null,button('核款工作台',()=>billsPage('owner')),groups.mine.length?button('设置收款信息',paymentSettingsPage,'quiet'):null),
- el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
- el('h2',{},'我参与的'),participatedGroups,groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
- el('h2',{},'我的车主'),known.length?known:el('p',{class:'empty'},'成功跟车后，可以在这里查看该车主发布的所有车次。'),
- groups.invited.length?el('div',{},el('h2',{},'受邀待认领'),groups.invited.map(groupCard)):null,
- button('重新读取个人资料',start,'quiet'));
+ const notificationBox=noticeFailed?button('未能加载消息，点击重试',inboxPage,'quiet'):homeMessages(notifications);
+ const blank=text=>el('p',{class:'empty'},icon('car'),text);
+ const choices=[
+  ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank('还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
+  ['mine','我创建的',groups.mine.length,el('div',{class:'follow-owner'},groups.mine.length?groups.mine.map(groupCard):blank('还没有创建车次，点击上方「创建车次」开车。'))],
+  ['owners','我的车主',null,el('div',{},known.length?known:blank('跟车后，可在这里查看该车主的其他车次。'))]
+ ];
+ if(groups.invited.length)choices.push(['invited','受邀',groups.invited.length,el('div',{class:'follow-owner'},groups.invited.map(groupCard))]);
+ if(!choices.some(x=>x[0]===carSection))carSection=groups.participated.length?'joined':groups.mine.length?'mine':groups.invited.length?'invited':known.length?'owners':'joined';
+ const sections=switchSections(choices,carSection,'车次分组',id=>{
+  carSection=id;thumbObserver?.disconnect();loadCarThumbnails();
+ });
+ panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
+  pageTitle('我的车次',home,toolButton('add','创建车次',()=>createForm(),'primary')),
+  notificationBox,sections));
  loadCarThumbnails();
 }
 function input(id,value='',type='text',extra={}){return el('input',{id,type,value,...extra});}
@@ -251,7 +275,7 @@ async function imageData(file,maxEdge=1000){
 // Only pricing fields are carried into a new car using a price template.
 function pricingTemplate(c){return {artist:c.artist,price_mode:c.price_mode,members:c.members.map(m=>c.price_mode==='rate'?{name:m.name,rate_units:m.rate_units}:{name:m.name,price_cents:m.price_cents}),total_cents:c.price_mode==='manual'?c.members.reduce((sum,m)=>sum+m.price_cents,0):null};}
 function createForm(copy=null,pricing=null){
- setPageMode('app');
+ setPageMode('app');setMainArea('car');
  const title=input('title',copy?copy.title+'（复制）':'','text',{maxlength:60}), artist=input('artist',copy?.artist||'','text',{maxlength:60}), desc=textArea('desc',copy?.description||''), total=input('total',copy?(copy.total_cents/100).toFixed(2):'','text',{inputmode:'decimal',placeholder:'例如 180.00'}), count=input('count',copy?.set_count||1,'number',{min:1,max:100}), cutoff=input('cutoff',dateInput(),'datetime-local'), days=input('days',copy?.storage_days||30,'number',{min:1,max:365});
  const mode=select('mode',[['rate','倍率调价'],['manual','手动价格']],copy?.price_mode), seat=select('seat',[['squeeze','多带可挤'],['queue','先到先得']],copy?.seat_rule), returns=select('return',[['no_return','上车不退'],['before_formed','成车前可退']],copy?.return_rule), storage=select('storage',[['separate','每张卡单独计算'],['latest','按剩余小卡最后到货时间计算']],copy?.storage_mode);
  const faceInput=input('face','','file',{accept:'image/jpeg,image/png,image/webp'}), faceView=el('div',{class:'face-preview'}), rows=el('div',{class:'members-editor'}), preview=el('div',{class:'price-preview'});let face=copy?.face||null,loadingImage=false;
@@ -267,7 +291,7 @@ function createForm(copy=null,pricing=null){
  if(pricing)applyPricing(pricing);
  const pricePicker=el('div',{class:'pricing-picker'});
  const choosePricing=button('复制历史调价',async()=>{const cars=(await b2Rpc('list')).filter(c=>c.is_owner);if(!cars.length){tell('暂无可复制的历史调价');return;}const source=select('pricing-source',[['','请选择历史车次'],...cars.map(c=>[c.id,c.artist+' · '+c.title])],'');pricePicker.replaceChildren(el('label',{for:source.id},'历史车次'),source,button('应用调价',async()=>{if(!source.value)throw Error('请选择历史车次');const c=await b2Rpc('detail',{id:source.value});if(!c.is_owner)throw Error('仅可复制自己创建的车次调价');if(memberRows.some(r=>r.name.value.trim())&&!await askDialog({title:'复制历史调价',message:'复制将替换当前团体、成员及调价设置，不会修改原车次。',confirmLabel:'确认复制'}))return;applyPricing(c);tell('调价已复制，请确认新车套价及其他信息。');},'quiet'));},'quiet');
- const form=el('div',{class:'form-section'},button('‹ 返回我的车次',home,'quiet'),el('h1',{},copy?'复制为新车':'创建车次'),el('p',{},'发布后成员名称、套价及调价不可修改。请先检查。'),...field('车次名称',title),...field('团体名称',artist),...field('卡面图片（可选）',faceInput),faceView,...field('车次说明（含付款与发货约定）',desc),el('div',{class:'grid2'},el('div',{},...field('整套价格（元）',total)),el('div',{},...field('计划套数',count))),...field('价格模式',mode),choosePricing,pricePicker,el('div',{class:'member-head'},'成员名称 / 倍率或单价 / 计算单价'),rows,button('＋ 添加成员',()=>addMember()),preview,...field('认领规则',seat),...field('退车规则',returns),...field('截车时间（北京时间）',cutoff),...field('囤货天数',days),...field('囤货期限计算',storage));
+ const form=el('div',{class:'form-section'},button('‹ 返回我的车次',home,'quiet'),el('h1',{},copy?'复制为新车':'创建车次'),el('p',{},'发布后成员名称、套价及调价不可修改。请先检查。'),el('h2',{},'基本信息'),...field('车次名称',title),...field('团体名称',artist),...field('卡面图片（可选）',faceInput),faceView,...field('车次说明（含付款与发货约定）',desc),el('h2',{},'价格与成员'),el('div',{class:'grid2'},el('div',{},...field('整套价格（元）',total)),el('div',{},...field('计划套数',count))),...field('价格模式',mode),choosePricing,pricePicker,el('div',{class:'member-head'},'成员名称 / 倍率或单价 / 计算单价'),rows,button('＋ 添加成员',()=>addMember()),preview,el('h2',{},'认领与囤货规则'),...field('认领规则',seat),...field('退车规则',returns),...field('截车时间（北京时间）',cutoff),...field('囤货天数',days),...field('囤货期限计算',storage));
  const next=button('预览并确认发布',async()=>{if(loadingImage)throw Error('请等待图片处理完成');const members=collectPrices(),set_count=Number(count.value),storage_days=Number(days.value);if(!title.value.trim()||!artist.value.trim()||title.value.trim().length>60||artist.value.trim().length>60)throw Error('请填写车次名称及团体');if(!Number.isInteger(set_count)||set_count<1||set_count>100||!Number.isInteger(storage_days)||storage_days<1||storage_days>365)throw Error('请检查套数与囤货期限');const time=new Date(cutoff.value+':00+08:00');if(!Number.isFinite(+time)||time<=Date.now())throw Error('截车时间必须晚于当前时间');const payload={request_id,title:title.value.trim(),artist:artist.value.trim(),description:desc.value,set_count,total_cents:CardLinkCars.units(total.value,2,10000000,'套价'),members,price_mode:mode.value,seat_rule:seat.value,return_rule:returns.value,cutoff:time.toISOString(),storage_days,storage_mode:storage.value,face};
  panel(button('‹ 返回修改',()=>{root.firstElementChild.replaceChildren(form,next);}),el('h1',{},'确认发布'),el('h2',{},payload.title),el('p',{},payload.artist+' · '+payload.set_count+'套 · '+cash(payload.total_cents)+'/套'),face?el('img',{class:'cover',src:face,alt:'待发布卡面'}):null,priceList(members),el('p',{},'截车：'+formatTime(payload.cutoff)),el('div',{class:'status'},'发布后价格及成员名单将冻结。'),button('确认发布',async()=>{const res=await carRpc('create',payload);await detail(res.id);tell('车次已保存至云端');},'primary'));
  },'primary');
@@ -329,9 +353,9 @@ function shareControl(link){
 }
 function setLabel(s){if(s.state==='locked'&&s.accept_vacancies)return '已锁车 · 空位开放';return ({open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'})[s.state]||s.state;}
 function seatVacancy(s){return s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位';}
-async function detail(id,byMember=false){
+async function detail(id,byMember=false,section='board',task='manage'){
  setPageMode('app');
- const c=await b2Rpc('detail',{id});route(id);const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
+ const c=await b2Rpc('detail',{id});route(id);setMainArea('car');const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
  const claimFor=(setNo,name)=>active.find(x=>x.set_no===setNo&&x.member_ids.includes(name));
@@ -339,7 +363,7 @@ async function detail(id,byMember=false){
  const tableRows=byMember?c.members.map(m=>[m.name,...c.sets.map(s=>claimFor(s.no,m.name)?.user_name||seatVacancy(s))]):c.sets.map(s=>['第'+s.no+'套 · '+setLabel(s),...c.members.map(m=>claimFor(s.no,m.name)?.user_name||seatVacancy(s))]);
  const claimRows=active.map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、'),(c.is_owner||cl.user_name===me.nickname)?button('取消认领',async()=>{const reason=await askDialog({title:'确认取消认领',message:'取消后将保留历史记录，涉及退款请私下沟通。',summary:el('div',{},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')),reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});if(reason===null)return;await b2Rpc('orders.cancel',{carId:c.id,claimId:cl.id,reason,commandId:crypto.randomUUID()});try{await detail(id,byMember);tell('认领已取消，排表已刷新。');}catch{tell('认领已取消，请刷新车次查看最新排表。');}},'quiet'):null));
  const historyRows=(c.claims||[]).filter(cl=>cl.status!=='ACTIVE').map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')+' · '+({SQUEEZED:'被挤',CANCELLED:'已取消',MOVED:'已顺延'}[cl.status]||cl.status)));
- const historyBox=historyRows.length?el('div',{class:'history-box'},el('h2',{},'认领历史'),...historyRows):null;
+ const historyBox=historyRows.length?el('details',{class:'fold'},el('summary',{},'认领历史 · '+historyRows.length),historyRows):null;
  const beforeCutoff=Date.parse(c.cutoff)>Date.now();
  const lockable=c.sets.filter(s=>!s.locked_at&&(s.state==='formed'||s.state==='open'&&beforeCutoff||s.state==='partial_cancelled'&&active.some(cl=>cl.set_no===s.no)));
  const openLocked=c.sets.filter(s=>s.state==='locked'&&s.accept_vacancies);
@@ -362,8 +386,37 @@ async function detail(id,byMember=false){
   },'primary')):el('p',{},'暂无未锁车的可操作套数。'),
   openLocked.length?el('div',{},el('h3',{},'已锁车、仍开放空位'),...openLocked.map(s=>el('label',{class:'consent'},el('input',{type:'checkbox',value:s.no,class:'seal-set-choice'}),'第'+s.no+'套')),button('封存所选套数的剩余空位',async()=>{const ids=[...root.querySelectorAll('.seal-set-choice:checked')].map(x=>Number(x.value));await doLock(ids,false,new Date(Date.now()+7*86400000),'');},'quiet')):null):null;
  const claimBox=claimForm(c,byMember);
- const paymentEntry=c.is_owner?el('div',{class:'share-area bill-car-controls'},el('h2',{},'车主收款信息'),el('p',{},'这是车主页面的固定入口，点击后可查看或修改当前收款方式。'),button('设置 / 查看收款信息',paymentSettingsPage,'primary')):el('div',{class:'share-area bill-car-controls'},el('h2',{},'车主收款信息'),el('p',{},'账单生成后可直接查看该车主的收款方式。'),button('查看车主收款信息',()=>viewOwnerPaymentForCar(c),'primary'));
- panel(button('‹ 我的车次',home,'quiet'),el('h1',{},c.title),el('p',{},c.artist+' · 车主：'+c.owner_name),c.face?el('img',{class:'cover',src:c.face,alt:'车次卡面'}):el('div',{class:'no-face'},'暂无卡面'),el('div',{class:'car-line'},el('strong',{},c.set_count+'套'),el('strong',{},cash(c.total_cents)+'/套')),c.set_count===0?el('div',{class:'status'},'此车次已取消，不再接受认领或追加。历史记录仍可查看。'):el('p',{},'截车：'+formatTime(c.cutoff)),share?shareControl(share):null,paymentEntry,fulfillmentEntry(c),el('div',{class:'tags'},el('span',{class:'tag'},c.seat_rule==='squeeze'?'多带可挤':'先到先得'),el('span',{class:'tag'},c.return_rule==='no_return'?'上车不退':'成车前可退'),el('span',{class:'tag'},c.storage_days+'天囤货')),el('p',{},c.storage_mode==='latest'?'期限按剩余小卡最后一次到货计算':'每张卡分别计算囤货期限'),c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),el('div',{class:'car-line'},el('h2',{},'实时排表'),button('刷新',()=>detail(id,byMember),'quiet')),el('div',{class:'row'},button('按套查看',()=>detail(id,false),!byMember?'selected':''),button('按成员查看',()=>detail(id,true),byMember?'selected':'')),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},header.map(v=>el('th',{},v)))),el('tbody',{},tableRows.map(r=>el('tr',{},r.map((v,i)=>el(i?'td':'th',{},v))))))),claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),historyBox,lockBox,billingCarControls(c,byMember),expandBox,reduceBox,c.is_owner?el('div',{class:'share-area'},el('h2',{},'复用车次配置'),button('复制调价开新车',()=>createForm(null,c)),(c.set_count===0||Date.now()>=new Date(c.cutoff).getTime())?button('复制为新车',()=>createForm(c)):null):null);
+ const paymentEntry=c.is_owner?button('设置 / 查看收款信息',paymentSettingsPage,'quiet'):button('查看车主收款信息',()=>viewOwnerPaymentForCar(c),'quiet');
+ const info=el('div',{class:'paper'},
+  c.face?el('img',{class:'cover',src:c.face,alt:'车次卡面'}):null,
+  el('h2',{},'认领与囤货规则'),el('div',{class:'tags'},el('span',{class:'tag'},c.seat_rule==='squeeze'?'多带可挤':'先到先得'),
+  el('span',{class:'tag'},c.return_rule==='no_return'?'上车不退':'成车前可退'),el('span',{class:'tag'},c.storage_days+' 天囤货')),
+  el('p',{},c.storage_mode==='latest'?'期限按剩余小卡最后一次到货计算':'每张卡分别计算囤货期限'),
+  c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),
+  el('h2',{},'车主收款信息'),paymentEntry);
+ const board=el('div',{class:'paper'},el('div',{class:'car-line'},el('h2',{},'实时排表'),
+  el('div',{class:'row table-switch'},button('按套查看',()=>detail(id,false),!byMember?'selected':''),button('按成员查看',()=>detail(id,true),byMember?'selected':''))),
+  el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},header.map(v=>el('th',{},v)))),el('tbody',{},tableRows.map(r=>el('tr',{},r.map((v,i)=>el(i?'td':'th',{},v))))))),
+  el('p',{class:'description claim-note'},[c.seat_rule==='squeeze'?'多带可挤':'先到先得',c.return_rule==='no_return'?'上车不退':'成车前可退',c.storage_days+' 天囤货'].join(' · '),c.description?'\n'+c.description:''),
+  claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),
+  historyBox);
+ const choices=[['board','排表与认领',null,board],['info','车次信息与价格',null,info]];
+ if(c.is_owner){
+  const sections=[lockBox,expandBox,reduceBox,el('div',{class:'share-area'},el('h2',{},'复用车次配置'),button('复制调价开新车',()=>createForm(null,c)),(c.set_count===0||Date.now()>=new Date(c.cutoff).getTime())?button('复制为新车',()=>createForm(c)):null)];
+  const manage=el('div',{class:'paper'},sections.map((item,i)=>{
+   if(!item)return null;const label=item.querySelector('h2');if(!label)return item;
+   label.remove();return el('details',{class:'fold',open:['manage','expand','reduce','copy'][i]===task||!lockBox&&i===3},el('summary',{},label.textContent),item);
+  }));
+  choices.push(['manage','车主管理',null,manage]);
+ }
+ let current=choices.some(x=>x[0]===section)?section:'board';
+ const tabs=switchSections(choices,current,'车次详情',x=>{current=x;});
+ const thumb=c.face?el('button',{type:'button',class:'face-link','aria-label':'查看卡面和价格',onClick:()=>tabs.querySelector('[data-key="info"]').click()},el('img',{src:c.face,alt:c.title+'卡面'})):null;
+ panel(el('div',{class:'back-line'},button('‹ 我的车次',home,'quiet'),share?shareControl(share):null,toolButton('refresh','刷新',()=>detail(id,byMember,current),'icon-only')),
+  el('div',{class:'car-overview'},thumb,el('div',{},el('h1',{},c.title),
+   el('p',{},c.artist+' · 车主 '+c.owner_name),el('strong',{},c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
+   el('small',{},c.set_count===0?'已取消，历史记录仍可查看。':formatTime(c.cutoff)+' 截车'))),
+  el('div',{class:'detail-tools'},fulfillmentEntry(c),billingCarControls(c,byMember)),tabs);
 }
 
 // Render a fresh server snapshot inside the claim-result dialog.

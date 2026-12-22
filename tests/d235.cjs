@@ -21,7 +21,7 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   }
   return {data:await rpc(p_action,p,name)};
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"测试"};window.draw=home;window.busy=()=>working;');
+ w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"测试"};window.draw=home;window.busy=()=>working;');
  const click=async el=>{
   assert(el);el.click();
   for(let i=0;i<300&&w.busy();i++)await new Promise(resolve=>setTimeout(resolve,5));

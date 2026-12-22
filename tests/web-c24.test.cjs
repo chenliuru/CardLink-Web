@@ -40,7 +40,7 @@ test('C2.4 bill metrics are clickable and due bills are grouped by owner',()=>{
  assert.match(ui,/scope\|\|root/);
 });
 test('C2.4 owner entry and participated cars are grouped by owner',()=>{
- assert.match(app,/设置收款信息/);
+ assert.match(read('frontend/navigation.js'),/设置收款信息/);
  assert.match(app,/设置 \/ 查看收款信息/);
  assert.match(ui,/viewOwnerPaymentForCar/);
  assert.match(app,/车主收款信息/);

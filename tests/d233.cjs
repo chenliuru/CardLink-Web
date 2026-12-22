@@ -36,7 +36,7 @@ module.exports=async({db,rpc,id,user})=>{
   assert.equal((await call('list',{limit:1}))[0].kind,'模拟1');
   const outstanding=()=>call('list',{limit:5,unreadOnly:true});
   assert.deepEqual((await outstanding()).map(n=>n.kind),['模拟58','模拟59','模拟60','模拟61','模拟62']);
-  w.eval(['car-flow.js','billing.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"测试"};window.draw=home;');
+  w.eval(['car-flow.js','billing.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"测试"};window.draw=home;');
   await w.draw();assert.equal(rows().length,5);assert.equal(rows()[0],'模拟58');
   fail=true;mark();assert(!rows().includes('模拟58'));await wait(()=>rows().length===5);assert.equal(rows()[0],'模拟58');
   assert.match(d.querySelector('#notice').textContent,/模拟写入失败/);

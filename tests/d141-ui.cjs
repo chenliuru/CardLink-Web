@@ -23,7 +23,7 @@ const click=async name=>{
  b.click();await tick();
 };
 async function main(){
- w.eval([read('fulfillment.js'),read('app.js'),`
+ w.eval([read('fulfillment.js'),read('navigation.js'),read('app.js'),`
  db=window.stub; imageData=async file=>file.encoded;
  window.draw=()=>fulfillmentPage('car');
  `].join('\n'));

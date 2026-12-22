@@ -1,0 +1,161 @@
+'use strict';
+// Page changes preserve the active section. Dialogs, including the finder, don't replace the current page.
+const glyphs={
+ car:'M5 4h12a2 2 0 0 1 2 2v14H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm-2 12h16M8 4v12m4-8h3',
+ bill:'M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21Zm4 5h6m-6 4h4',
+ ship:'m12 2 9 5v10l-9 5-9-5V7Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5',
+ mail:'M4 5h16l2 9v5H2v-5Zm-2 9h6l1.5 2h5l1.5-2h6M8 9h8',
+ find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+ refresh:'M20 10a8 8 0 1 0-1 6m1-12v6h-6',
+ add:'M12 5v14M5 12h14',go:'m9 5 7 7-7 7',close:'M6 6l12 12M6 18 18 6',down:'m6 9 6 6 6-6',
+ box:'M4 7v13h16V7M3 3h18v4H3zm6 8h6',check:'m4 13 5 5L20 6'
+};
+function icon(key){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','ico');
+ path.setAttribute('d',glyphs[key]);svg.append(path);return svg;
+}
+function toolButton(key,label,fn,cls=''){
+ const b=button(label,fn,'tool '+cls);b.prepend(icon(key));b.title=label;b.setAttribute('aria-label',label);return b;
+}
+function pageTitle(title,refresh,action){
+ return el('div',{class:'page-title'},el('h1',{},title),refresh?toolButton('refresh','刷新',refresh,'icon-only'):null,action);
+}
+function sectionTabs(choices,current,select,label){
+ const tabs=el('nav',{class:'section-tabs','aria-label':label});
+ for(const [id,text,count] of choices){
+  const tab=button(text,()=>select(id),'section-link');
+  if(count!=null)tab.append(el('span',{},String(count)));
+  tab.dataset.key=id;
+  if(id===current)tab.setAttribute('aria-current','page');
+  tabs.append(tab);
+ }
+ return tabs;
+}
+function switchSections(choices,active,label,after){
+ const wrap=el('div',{class:'switch-sections'}),body=el('div',{class:'section-body'});
+ const tabs=sectionTabs(choices,active,id=>{
+  for(const b of tabs.children)b.dataset.key===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  display(id);after?.(id);
+ },label);
+ function display(id){body.replaceChildren(choices.find(x=>x[0]===id)[3]);}
+ display(active);wrap.append(tabs,body);return wrap;
+}
+let carSection='',unreadFlag=false,navUser=null;
+function setUnread(flag){
+ unreadFlag=flag;
+ const item=document.querySelector('.main-nav [data-area="mail"]');
+ if(item){item.classList.toggle('has-unread',flag);item.setAttribute('aria-label',flag?'消息，有未读':'消息');}
+}
+function clearNav(){
+ document.querySelector('.main-nav')?.remove();
+ const account=document.querySelector('.account');
+ if(account){document.querySelector('header').append(logout);account.remove();}
+ document.querySelector('.finder')?.remove();
+ document.querySelector('.find-button')?.remove();
+ document.body.classList.remove('has-nav');
+ navUser=null;carSection='';unreadFlag=false;
+}
+function setMainArea(area){
+ if(!me?.nickname)return;
+ const bar=document.querySelector('header');
+ if(navUser!==me){
+  clearNav();navUser=me;
+  const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
+  for(const [id,label,open] of [['car','车次',home],['bill','账单',()=>billsPage('member')],['ship','囤货与发货',()=>shippingPage('stock')],['mail','消息',inboxPage]]){
+   const n=toolButton(id,label,open);n.dataset.area=id;nav.append(n);
+  }
+  const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
+   el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
+   el('div',{class:'account-menu'},el('strong',{},me.nickname),button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet'),button('重新读取个人资料',start,'quiet'),logout));
+  account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
+  bar.append(nav,toolButton('find','找功能',openFinder,'find-button'),account);
+  document.body.classList.add('has-nav');
+ }
+ if(area)for(const b of bar.querySelectorAll('.main-nav button'))b.dataset.area===area?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+ setUnread(unreadFlag);
+}
+document.addEventListener('click',e=>{
+ const menu=document.querySelector('.account[open]');
+ if(menu&&!menu.contains(e.target))menu.open=false;
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){const menu=document.querySelector('.account[open]');if(menu)menu.open=false;}
+ if(e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!working&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select,[contenteditable]')&&document.querySelector('.find-button')){
+  e.preventDefault();openFinder();
+ }
+});
+async function inboxPage(){
+ const rows=await unreadMessages();
+ route();setMainArea('mail');setUnread(rows.length>0);
+ panel(pageTitle('消息',inboxPage),el('div',{class:'inbox'},homeMessages(rows,true),
+  el('p',{class:'empty inbox-empty'},icon('check'),'暂无未读消息')));
+}
+function openFinder(){
+ const search=input('find-tool','','search',{placeholder:'试试「到货」「核款」「追加小卡」','aria-label':'搜索功能',autocomplete:'off'});
+ const list=el('div',{class:'finder-list'}),heading=el('h2',{},'找功能');
+ const dialog=el('dialog',{class:'finder','aria-label':'找功能'},el('div',{class:'finder-top'},
+  el('div',{class:'car-line'},heading,toolButton('close','关闭',()=>dialog.close(),'icon-only')),
+  el('div',{class:'search-field'},icon('find'),search)),list);
+ let cars=null,loading=false,previousQuery='';
+ const options=[
+  ['车次','搜索车次','我的车主 我参与的 我创建的 车次名称',null,'board'],
+  ['车次','排表与认领','跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
+  ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明',null,'info'],
+  ['车次','采购进度与到货登记','采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度',null,'arrival'],
+  ['账单','我的账单','付款 卡款 补邮 补款 上传截图 上传付款凭证 更换凭证 更换付款凭证 撤回凭证 撤回付款凭证 支付 驳回 账单详情 收款码',()=>billsPage('member')],
+  ['账单','合并付款','合并账单 一起付款 待付款',()=>billsPage('member',null,'DUE')],
+  ['囤货与发货','我的囤货 · 申请合邮','合单 申请发货 合并发货 已到货 包装 选卡 合寄 囤卡',()=>shippingPage('stock')],
+  ['囤货与发货','我的发货单','追加小卡 移除小卡 加卡 减卡 修改地址 收件信息 取消发货 补邮 物流 快递单号 付款凭证',()=>shippingPage('member')],
+  ['消息','未读消息','提醒 通知 全部已读',inboxPage],
+  ['车主管理','创建车次','发车 开车 建车 新建',()=>createForm()],
+  ['车主管理','分批锁车','生成账单 封存 锁车与套数管理',null,'manage'],
+  ['车主管理','追加套数','增套 加套 扩车',null,'expand'],
+  ['车主管理','减少套数','减套 取消车次',null,'reduce'],
+  ['车主管理','复制车次与调价','复用车次配置 复制调价',null,'copy'],
+  ['车主管理','核款工作台','车主核款 通过 驳回 收款 人工确认 补款 延期 车主账单 付款凭证',()=>billsPage('owner')],
+  ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 地址 补邮核款',()=>shippingPage('owner')],
+  ['车主管理','设置收款信息','收款码 收款方式',paymentSettingsPage],
+  ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
+ ];
+ function finish(fn){dialog.close();return fn();}
+ async function chooseCar(title,section){
+  previousQuery=search.value;const data=await b2Rpc('list');if(!dialog.open)return;
+  const admin=['manage','expand','reduce','copy'].includes(section);
+  cars=data.filter(c=>{
+   if(section==='arrival')return Number(c.set_count)>0&&(c.is_owner||c.is_participant);
+   if(!admin)return true;
+   if(!c.is_owner)return false;
+   if(section==='copy')return true;
+   if(section==='expand'&&(c.set_count>=100||Date.parse(c.cutoff)<=Date.now()))return false;
+   return c.set_count>0;
+  })
+   .map(c=>['选择车次',c.title,c.artist+' · '+c.owner_name+' · '+c.id.slice(0,8),()=>section==='arrival'?fulfillmentPage(c.id):detail(c.id,false,admin?'manage':section,section)]);
+  heading.textContent=title;search.value='';search.placeholder='搜索车次、团体或车主';draw();search.focus();
+ }
+ function draw(){
+  const key=search.value.trim().toLowerCase().replace(/\s+/g,'');
+  list.replaceChildren();let last='',count=0;
+  if(cars)list.append(button('‹ 返回功能列表',()=>{cars=null;heading.textContent='找功能';search.value=previousQuery;search.placeholder='搜索功能';draw();search.focus();},'quiet'));
+  for(const [group,title,keywords,fn,section] of cars||options){
+   const haystack=[group,title,keywords].join(' ').toLowerCase();
+   if(!haystack.replace(/\s+/g,'').includes(key)&&!(key.length>1&&[...key].every(c=>haystack.includes(c))))continue;
+   count++;
+   if(group!==last)list.append(el('h3',{},group));last=group;
+   const b=button('',async()=>{
+    if(!section)return finish(fn);
+    if(loading)return;
+    loading=true;b.disabled=true;
+    try{await chooseCar(title,section);}catch{list.prepend(el('p',{role:'alert'},'车次加载失败，请重试。'));}finally{loading=false;b.disabled=false;}
+   },'finder-item');
+   const match=!cars&&key&&!title.includes(key)?keywords.split(' ').find(word=>word.includes(key)):null;
+   b.append(el('span',{},title,cars||match?el('small',{},cars?keywords:match):null),icon('go'));list.append(b);
+  }
+  if(!count)list.append(el('p',{class:'empty'},cars&&!key?'暂无可操作的车次。':'没有匹配结果，请换个关键词。'));
+  list.scrollTop=0;
+ }
+ search.addEventListener('input',draw);
+ search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.querySelector('.finder-item')?.click();}});
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);draw();dialog.showModal();search.focus();
+}

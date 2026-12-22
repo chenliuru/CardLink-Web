@@ -292,7 +292,7 @@ async function messageParcelPage(id,views,fee=false){
   const refresh=()=>messageParcelPage(id,[view]);
   const card=parcelCard(s,view,settings,refresh);
   card.querySelector('.ship-manifest').open=true;
-  messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);
+  setMainArea('ship');messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);
   return;
  }
  throw Error('找不到对应的发货单，或你已无权查看。');
@@ -394,13 +394,12 @@ async function shippingPage(view='stock'){
  setPageMode('app');route();
  const owner=view==='owner',storage=view==='stock';
  const [data,settings]=await Promise.all([storage?shipRpc('stock.list'):shipRpc('parcel.list',{view}),storage?null:shipRpc('rules.get')]);
- const nav=el('div',{class:'ship-tabs'},[['stock','我的囤货'],['member','我的发货单'],['owner','车主发货']].map(([id,label])=>{
-  const b=button(label,()=>shippingPage(id));if(view===id)b.setAttribute('aria-current','page');return b;
- }));
+ setMainArea('ship');
+ const nav=sectionTabs([['stock','我的囤货'],['member','我的发货单'],['owner','车主发货']],view,shippingPage,'囤货与发货分类');
  const content=[];
  if(storage){
   content.push(el('p',{class:'ship-intro'},'已到货 '+data.length+' 张可申请发货。同一车主的不同车次可以合邮，到期后仍可申请。'));
-  if(data.length)content.push(button('有未打包的发货单？去查看可追加的小卡',()=>shippingPage('member'),'quiet'));
+  if(data.length)content.push(button('追加到已有发货单 ›',()=>shippingPage('member'),'quiet append-link'));
   if(!data.length)content.push(el('p',{class:'empty'},'暂无可申请的小卡。已提交的包裹请在“我的发货单”查看。'));
   content.push(...shipGroups(data,'owner_uid').map(stockSection));
  }else{
@@ -410,9 +409,25 @@ async function shippingPage(view='stock'){
     el('p',{class:'bill-meta'},r?'普通 '+cash(r.base_cents)+' · 偏远 '+cash(r.remote_cents)+(r.catalog?' · 自选包材 '+r.catalog.length+' 种':' · 包材 '+cash(r.unit_cents)+(r.per_card?' / 张':' / 包裹')):'请先设置邮费和打包材料，车员提交申请时一并模拟付款。'),r?.catalog?.length?el('ul',{class:'ship-lines'},r.catalog.map(x=>el('li',{},x.name+' · '+cash(x.unit_cents)+' / 件'))):null));
   }
   if(!data.length)content.push(el('p',{class:'empty'},owner?'暂时没有收到发货申请。':'暂无发货单，去“我的囤货”选择已到货的小卡。'));
-  content.push(...data.map(s=>parcelCard(s,view,settings)));
+  if(data.length===1)content.push(parcelCard(data[0],view,settings));
+  if(data.length>1){
+   const holder=el('div',{class:'parcel-list'});
+   const search=input('ship-search','','search',{placeholder:'昵称、车次、小卡、发货单号或快递单号','aria-label':'搜索发货单'});
+   const filter=select('ship-filter',[['ALL','全部状态'],...Array.from(new Set(data.map(shipStatus)),x=>[x,x])]);
+   filter.setAttribute('aria-label','筛选发货单');
+   const render=()=>{
+    const q=search.value.trim().toLowerCase();
+    const shown=data.filter(s=>(filter.value==='ALL'||filter.value===shipStatus(s))&&[s.id,s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
+    holder.replaceChildren(...shown.map(s=>orderRow((owner?s.user_name:s.owner_name)+' · '+s.items.length+' 张小卡',
+     [s.id.slice(0,8),s.tracking||s.items[0]?.car_title,!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
+     s.bill_id?cash(s.postage+s.material):'',shipStatus(s),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings))));
+    if(!shown.length)holder.append(el('p',{class:'empty'},'暂无符合条件的发货单。'));
+   };
+   search.addEventListener('input',render);filter.addEventListener('change',render);render();
+   content.push(el('div',{class:'bill-filter'},el('div',{class:'search-field'},icon('find'),search),filter),holder);
+  }
  }
- panel(el('div',{class:'car-line'},button('‹ 我的车次',home,'quiet'),el('h1',{},'囤货与发货'),button('刷新',()=>shippingPage(view),'quiet')),nav,content);
+ panel(pageTitle('囤货与发货',()=>shippingPage(view)),nav,content);
  if(storage)loadCarThumbnails();
  window.scrollTo(0,0);
 }
