@@ -290,13 +290,14 @@ function shipStatus(s,view='owner'){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
  return {UNPAID:'待补邮',REJECTED:'补邮未通过',PENDING_REVIEW:'待核款',PAID:'待打包',NO_PAYMENT:'待打包'}[s.bill_status]||'请核对账单';
 }
-async function messageParcelPage(id,views,fee=false){
+async function messageParcelPage(id,views,fee=false,receipt=false){
  for(const view of views){
   const s=(await shipRpc('parcel.list',{view})).find(row=>row.id===id);
   if(!s)continue;
+  if(receipt&&(view!=='owner'||!s.received_at))throw Error('无法核实收货记录，请刷新消息后重试。');
   if(fee&&s.bill_id)return messageBillPage({kind:'SHIP_FEE',payload:{bill_id:s.bill_id}},view);
   const settings=await shipRpc('rules.get');
-  const refresh=()=>messageParcelPage(id,[view]);
+  const refresh=()=>messageParcelPage(id,[view],fee,receipt);
   const card=parcelCard(s,view,settings,refresh);
   card.querySelector('.ship-manifest').open=true;
   setMainArea('ship',view);messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);

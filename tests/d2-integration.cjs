@@ -40,7 +40,9 @@ async function main(current=false){
   assert.equal((await db.query("select position('notifications.listRole' in pg_get_functiondef('public.cl_web_c24(text,jsonb)'::regprocedure)) as n")).rows[0].n,0);
   await db.exec(sql('d2-5'));await db.exec(sql('d2-5'));await db.exec('set role authenticated');
   await db.exec('reset role');await db.exec(sql('d2-7-preview'));await db.exec(sql('d2-7'));await db.exec(sql('d2-7'));await db.exec('set role authenticated');
+  await db.exec('reset role');await db.exec(sql('d2-7-1-preview'));await db.exec(sql('d2-7-1'));await db.exec(sql('d2-7-1'));await db.exec('set role authenticated');
   await require('./d25.cjs')({db,rpc,id,user});
+  await require('./d271.cjs')({db,rpc,id,user});
   await require('./d233.cjs')({db,rpc,id,user});
   await require('./d235.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   await require('./d232.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});

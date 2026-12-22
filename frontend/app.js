@@ -116,7 +116,7 @@ function partitionCars(cars){
  }
  return {mine,participated,invited,owners:[...owners.values()]};
 }
-const notificationNames={PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
+const notificationNames={PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_RECEIVED:'车员已确认收货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
 function messageTarget(n){
  const p=n.payload||{};
  if(!Object.hasOwn(notificationNames,n.kind))return null;
@@ -134,7 +134,7 @@ async function openMessage(n,view){
  const target=messageTarget(n);
  if(!target)throw Error('这条消息没有关联单据。');
  if(target==='parcel'){
-  return messageParcelPage(n.payload.parcel_id,[view],n.kind==='SHIP_FEE');
+  return messageParcelPage(n.payload.parcel_id,[view],n.kind==='SHIP_FEE',n.kind==='SHIP_RECEIVED');
  }
  return messageBillPage(n,view);
 }
@@ -216,10 +216,12 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
    title:'仅标记当前身份的全部未读消息，包括未展示的消息'},readingAll?'标记中…':'全部已读');
   box.replaceChildren(el('div',{class:'car-line'},el('h2',{},inbox?'未读消息':'最近消息'),all),...rows.map(n=>{
    const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
-   const label=target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
-   const note=el('span',{},title),time=el('small',{},formatTime(n.created_at));
+   const receipt=n.kind==='SHIP_RECEIVED'&&target==='parcel';
+   const label=receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
+   const caption=receipt?(n.payload.user_name||'车员')+' 已确认收货 · 发货单 '+String(n.payload.parcel_id).slice(0,8):title;
+   const note=el('span',{},caption),time=el('small',{},formatTime(n.created_at));
    const body=target?el('button',{type:'button',class:'message-open',disabled:locked,
-     'aria-label':title+'，查看'+label,onClick:()=>run(()=>visit(n))},note,time,
+     'aria-label':caption+'，查看'+label,onClick:()=>run(()=>visit(n))},note,time,
      el('strong',{'aria-hidden':'true'},opening===n.id?'打开中…':'查看'+label+' ›')):el('div',{class:'message-text'},note,time);
    return el('div',{class:'status'},body,el('button',{type:'button',class:'quiet mark-one',
     disabled:locked,onClick:()=>markRead(n)},'标记已读'));
