@@ -176,7 +176,7 @@ function openFinder(){
  ].filter(([group])=>group==='车次'||group==='消息'||(owner?group==='车主管理':group!=='车主管理'));
  function finish(fn){dialog.close();return fn();}
  async function chooseCar(title,section){
-  previousQuery=search.value;const data=await b2Rpc('list');if(!dialog.open)return;
+  previousQuery=search.value;const data=await finderCars();if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
   cars=data.filter(c=>{
    if(owner?!c.is_owner:c.is_owner&&!c.is_participant)return false;
