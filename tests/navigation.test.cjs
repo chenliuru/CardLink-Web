@@ -36,7 +36,7 @@ function mount({clock=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -53,7 +53,7 @@ function mount({clock=false}={}){
 }
 test('D2.5 fixed navigation, car roles, owner management and section switching',async t=>{
  const {w,q,many,text,click}=mount();t.after(()=>w.close());await w.draw();
- assert.equal(many('.main-nav button').length,4);assert(q('.has-unread'));
+ assert.equal(many('.main-nav button').length,5);assert(q('.has-unread'));
  assert.equal(many('.car-card').length,2);assert(!text().includes('冬季特典'));
  await click('[data-role=owner]');assert.equal(many('.car-card').length,1);
  await click('.car-card');assert(q('.seat-table'));assert(!q('.lock-area'));
@@ -173,7 +173,7 @@ test('D2.6 own joined car stays in member mode through finder, detail, bills and
  const claims=['m','other'].map((user_uid,i)=>({user_uid,user_name:'星星',claim_id:'own'+i,member_ids:[i?'月':'星'],set_no:1}));
  augment(w,{
   list:async(p,next)=>(await next()).map(c=>({...c,is_participant:true})),
-  detail:async(p,next)=>({...await next(),claims:claims.map(({user_uid,...cl})=>({...cl,id:cl.claim_id,status:'ACTIVE'}))}),
+  detail:async(p,next)=>({...await next(),is_participant:true,return_rule:'before_formed',claims:claims.map(({user_uid,...cl})=>({...cl,id:cl.claim_id,is_mine:user_uid==='m',status:'ACTIVE'}))}),
   'progress.list':async(p,next)=>({...await next(),claims})
  });
  await w.draw('member');assert.equal(many('.car-card').length,3);assert.match(text(),/我创建并参与的/);
@@ -290,4 +290,67 @@ test('D3.3 finder and table use current data, refresh still fetches detail, memb
  await click('[data-area=mail]');await click('.message-open');
  assert(!calls.includes('rules.get'));assert(q('.receive-parcel'));
  await click('[data-area=ship]');await click('[data-role=owner]');assert(calls.includes('rules.get'));
+});
+test('D3.4 ordinary namesakes, automatic board reload, dirty quantities and role changes',async t=>{
+ const {w,q,many,click,text}=mount({clock:true});t.after(()=>w.close());
+ let rev=1,rule='before_formed',release;
+ augment(w,{
+  detail:async(p,next)=>({...await next(),revision:rev,return_rule:rule,claims:[
+   {id:'mine',user_name:'星星',member_ids:['星'],set_no:1,status:'ACTIVE',is_mine:true},
+   {id:'theirs',user_name:rev===1?'星星':'其他人',member_ids:['月'],set_no:1,status:'ACTIVE',is_mine:false}]}),
+  'board.check':()=>release===null?new Promise(r=>{release=r}):{revision:rev,closed:false}
+ });
+ const buttons=()=>many('button').filter(b=>b.textContent==='取消认领');
+ await w.draw('member');await click('.car-card');assert.equal(buttons().length,1);
+ assert.match(buttons()[0].parentNode.textContent,/mine/);assert.match(q('.seat-table').textContent,/星星（我）/);
+ rev++;rule='no_return';await w.minute();await w.probe();
+ assert.equal(buttons().length,0);assert.match(text(),/其他人/);
+ await click('[aria-label=星增加数量]');rev++;await w.minute();await w.probe();
+ assert.equal(q('.claim-quantity').textContent,'1');assert(!q('.board-hint').hidden);
+ release=null;await w.minute();const wait=w.probe();await click('[data-role=owner]');
+ release({revision:8,closed:false});await wait;assert(q('[data-role=owner][aria-pressed=true]'));assert(!q('.seat-table'));
+});
+test('E1.0 orders group by account, per-card filters, bills and receipts, history, switch and search',async t=>{
+ const {w,q,many,click,input,find,text}=mount();t.after(()=>w.close());
+ const base={title:'春季特典',car_id:'car0',artist:'测试团',status:'ACTIVE',person:'同名',set_no:1,created_at:new Date().toISOString()};
+ const paid={name:'月',stage:'DONE',parcel_id:'parcel1',bill_id:'bill3',bill_status:'PAID',cents:2000};
+ const rows=[
+  {...base,id:'alpha',person_ref:'p1',cards:[paid,{name:'云',stage:'WAITING',cents:1000,bill_id:'bill0',bill_status:'UNPAID'}]},
+  {...base,id:'beta',person_ref:'p2',cards:[{name:'海',stage:'OPEN',cents:3000}]},
+  {...base,id:'past',person_ref:'p2',status:'CANCELLED',cancel_reason:'CUTOFF',cards:[{...paid,stage:'HISTORY'}]}];
+ const seen=[];
+ augment(w,{'orders.list':({view})=>{seen.push(view);return view==='member'?rows.slice(0,1):rows}});
+ await w.draw('member');await click('[data-area=orders]');assert.equal(q('h1').textContent,'我的小卡');
+ assert.equal(many('.order-row').length,1);assert.match(text(),/未到货/);
+ await click('[data-role=owner]');assert.equal(q('h1').textContent,'订单管理');
+ await click('[data-key=person]');assert.equal(many('.ledger-group').length,2);
+ assert.match(text(),/同名 · p1/);assert.match(text(),/同名 · p2/);
+ assert.deepEqual(many('.ledger-summary strong').map(n=>n.textContent.replace(/[^0-9.]/g,'')),['3','30.00','20.00','10.00']);
+ const change=v=>{const f=q('#orders-status');f.value=v;f.dispatchEvent(new w.Event('change'))};
+ change('HISTORY');assert.match(text(),/截车取消/);assert(q('.ledger-summary').hidden);
+ change('ACTIVE');input('#orders-search','云');assert.equal(many('.order-row').length,1);assert.equal(q('.ledger-summary strong').textContent,'1 张');
+ assert.deepEqual(seen,['member','owner']);
+ await click('[data-role=member]');await click('.order-row summary');
+ await click(many('.ledger-actions button').find(b=>b.textContent.startsWith('发货单')));assert.match(text(),/SF1234/);
+ await find('未到货','未到货的小卡');assert.equal(q('#orders-status').value,'WAITING');
+ await click('.order-row summary');await click(many('.ledger-actions button').find(b=>b.textContent.startsWith('卡款账单')));
+ assert.match(text(),/账单详情/);
+});
+test('D3.4 deadline refresh uses server time even immediately after a revision check',async t=>{
+ const {w,q,click,text}=mount({clock:true});t.after(()=>w.close());
+ const tasks=[],later=w.setTimeout;
+ w.setTimeout=(fn,ms,...args)=>{
+  if(ms===15000||ms===60100){tasks.push({fn,ms});return 900+tasks.length;}
+  return later(fn,ms,...args);
+ };
+ let closed=false,checks=0;
+ augment(w,{
+  detail:async(p,next)=>({...await next(),revision:1,server_now:closed?'2030-01-01T00:01:00Z':'2030-01-01T00:00:00Z',cutoff:'2030-01-01T00:01:00Z'}),
+  'board.check':()=>{checks++;return {revision:1,closed}}
+ });
+ await w.draw('member');await click('.car-card');assert(q('.claim-quantity'));
+ await w.minute();tasks.find(x=>x.ms===15000).fn();await settle();
+ assert.equal(checks,1);closed=true;
+ tasks.find(x=>x.ms===60100).fn();await settle();
+ assert.equal(checks,2);assert(!q('.claim-quantity'));assert.match(text(),/此车次已截车/);
 });

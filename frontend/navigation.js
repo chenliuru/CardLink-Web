@@ -1,6 +1,7 @@
 'use strict';
 // Page changes preserve the active section. Dialogs, including the finder, don't replace the current page.
 const glyphs={
+ orders:'M6 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M8 3h8v4H8zM8 12h8M8 16h5',
  car:'M5 4h12a2 2 0 0 1 2 2v14H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm-2 12h16M8 4v12m4-8h3',
  bill:'M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21Zm4 5h6m-6 4h4',
  ship:'m12 2 9 5v10l-9 5-9-5V7Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5',
@@ -66,9 +67,10 @@ async function switchRole(view){
  if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
  const area=document.querySelector('.main-nav [aria-current]')?.dataset.area;
  if(area==='mail')return inboxPage(view);
- if(area==='bill'||area==='ship'){
+ if(area==='bill'||area==='ship'||area==='orders'){
   const feed=await unreadMessages(view).catch(()=>null);
-  if(area==='bill')await billsPage(view);
+  if(area==='orders')await ordersPage(view);
+  else if(area==='bill')await billsPage(view);
   else await shippingPage(view==='owner'?'owner':'stock');
   if(feed)showFeedState(feed);
   return;
@@ -76,7 +78,7 @@ async function switchRole(view){
  await home(view);
 }
 document.addEventListener('input',event=>{
- if(event.target.closest('#app')&&!event.target.matches('[type=search],#bill-filter,#ship-filter'))event.target.closest('.panel')?.setAttribute('data-edited','');
+ if(event.target.closest('#app')&&!event.target.matches('[type=search],#bill-filter,#ship-filter,.ledger-filters select'))event.target.closest('.panel')?.setAttribute('data-edited','');
 });
 function setUnread(flag){
  unreadFlag=flag;
@@ -108,7 +110,7 @@ function setMainArea(area,view=preferredRole()){
    b.title=(view===id?'当前身份为':'切换到')+roleName(id);return b;
   }));
   const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
-  for(const [id,label,open] of [['car',owner?'车次管理':'我的车次',home],['bill',owner?'核款':'我的账单',()=>billsPage(view)],['ship',owner?'发货管理':'囤货与发货',()=>shippingPage(owner?'owner':'stock')],['mail','消息',inboxPage]]){
+  for(const [id,label,open] of [['car',owner?'车次管理':'我的车次',home],['orders',owner?'订单管理':'我的小卡',()=>ordersPage(view)],['bill',owner?'核款':'我的账单',()=>billsPage(view)],['ship',owner?'发货管理':'囤货与发货',()=>shippingPage(owner?'owner':'stock')],['mail','消息',inboxPage]]){
    const n=toolButton(id,label,open);n.dataset.area=id;nav.append(n);
   }
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
@@ -151,6 +153,9 @@ function openFinder(){
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明',null,'info'],
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['车次','待办事项','首页 工作台',()=>home(activeRole)],
+  ['车主管理','订单管理','车员 认领明细 订单号 取消认领 已到货 待收款',()=>ordersPage('owner')],
+  ['小卡','我的小卡','认领 车主 订单号 取消认领 已发货 已收货',()=>ordersPage('member')],
+  ['小卡','未到货的小卡','未到货 在途 待到货',()=>ordersPage('member',{status:'WAITING'})],
   ['账单','待付款','待办 重新付款 补邮',()=>billsPage('member',null,'OPEN')],
   ['囤货与发货','即将到期','待办 3天 小卡 囤货',()=>shippingPage('stock','SOON')],
   ['囤货与发货','已到期','待办 逾期 小卡 囤货',()=>shippingPage('stock','EXPIRED')],

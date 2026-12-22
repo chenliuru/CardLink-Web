@@ -1,10 +1,11 @@
 'use strict';
 const root=document.getElementById('app'), notice=document.getElementById('notice'), logout=document.getElementById('logout');
+let boardWatch=null;
 let auth,db,flow,sessionManager,me,activeSessionUser,working=false,countdown,thumbObserver;
 function el(tag,props={},...children){const n=document.createElement(tag);for(const [k,v] of Object.entries(props)){if(k==='onClick')n.addEventListener('click',v);else if(k==='onSubmit')n.addEventListener('submit',v);else if(k==='class')n.className=v;else if(v!==false&&v!=null)n.setAttribute(k,v===true?'':String(v));}for(const child of children.flat(Infinity)){if(child!=null)n.append(child instanceof Node?child:document.createTextNode(String(child)));}return n;}
 function button(label,fn,cls=''){return el('button',{type:'button',class:cls,onClick:()=>run(fn)},label);}
 function field(label,input){return [el('label',{for:input.id},label),input];}
-function panel(...items){clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));if(window.scrollY)window.scrollTo(0,0);}
+function panel(...items){boardWatch?.stop();boardWatch=null;clearInterval(countdown);thumbObserver?.disconnect();thumbObserver=null;root.replaceChildren(el('section',{class:'panel'},...items));if(window.scrollY)window.scrollTo(0,0);}
 function setPageMode(mode){document.body.classList.toggle('auth-screen',mode==='auth');document.body.classList.toggle('app-screen',mode!=='auth');}
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
@@ -69,7 +70,7 @@ logout.addEventListener('click',()=>run(async()=>{const res=await auth.signOut()
 // WeChat and mobile browsers may suspend timers while in the background.
 // Keep authentication independent of business traffic. A quiet tab never polls the inbox.
 let inboxActivity=false,lastInboxRequest=-Infinity;
-function recordActivity(){if(me&&document.visibilityState!=='hidden')inboxActivity=true;}
+function recordActivity(){if(me&&document.visibilityState!=='hidden'){inboxActivity=true;boardWatch?.activity();}}
 for(const event of ['pointerdown','keydown','wheel','touchstart']){
  document.addEventListener(event,recordActivity,{passive:true,capture:true});
 }
@@ -82,6 +83,7 @@ async function checkSessionOnReturn(returned=false){
   if(!session){flow.clear();login();tell('登录已失效，请重新验证邮箱。');}
   else if(previousSessionUser&&(session.user?.id||session.user?.uid)&&String(session.user.id||session.user.uid)!==String(previousSessionUser)){await start();}
   else if((returned||inboxActivity)&&document.visibilityState!=='hidden'){
+   if(returned)void boardWatch?.check();
    inboxActivity=false;
    if(performance.now()-lastInboxRequest>=60000&&typeof activeRole!=='undefined'&&activeRole)void refreshScheduledMessages();
   }
@@ -91,6 +93,11 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('pageshow',event=>{if(event.persisted)void checkSessionOnReturn(true);});
 setInterval(checkSessionOnReturn,60000);
 
+async function e1Rpc(action,p={}){
+ const res=await db.rpc('cl_web_e1',{p_action:action,p});
+ if(res.error)throw Error(res.error.message||'订单服务暂不可用，请刷新重试');
+ return res.data;
+}
 async function carRpc(action,p={}){const res=await db.rpc('cl_web_b1',{p_action:action,p});if(res.error)throw Error(res.error.message||'车次服务暂不可用');return res.data;}
 async function b2Rpc(action,p={}){const res=await db.rpc('cl_web_b2',{p_action:action,p});if(res.error){const e=res.error;const message=e.message||e.details||e.hint||'B2 车次服务暂不可用';throw Error(e.code?message+' ['+e.code+']':message);}return res.data;}
 function route(id){const u=new URL(location.href),v=u.searchParams.get('v');u.search='';if(v)u.searchParams.set('v',v);if(id)u.searchParams.set('car',id);history.replaceState(null,'',u.href);}
@@ -163,11 +170,13 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 const notificationNames={
+ CUTOFF_CANCELLED:'已截车，未成车的认领已取消',
  STOCK_SOON:'囤货将在 3 天内到期',STOCK_EXPIRED:'囤货已到期',BILL_OVERDUE:'账单已逾期，请模拟付款',
  PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_RECEIVED:'车员已确认收货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
 function messageTarget(n){
  const p=n.payload||{};
  if(!Object.hasOwn(notificationNames,n.kind))return null;
+ if(n.kind==='CUTOFF_CANCELLED')return p.claim_id?'order':null;
  if(n.kind.startsWith('STOCK_'))return p.arrival_id?'stock':null;
  if(n.kind.startsWith('SHIP_'))return p.parcel_id?'parcel':null;
  if(n.kind.startsWith('BATCH_'))return p.batch_id||p.bill_id?'batch':null;
@@ -182,6 +191,7 @@ function messageDetail(title,allLabel,showAll,refresh,content){
 async function openMessage(n,view){
  const target=messageTarget(n);
  if(!target)throw Error('这条消息没有关联单据。');
+ if(target==='order')return ordersPage('member',{query:n.payload.claim_id,status:'HISTORY',focus:n.payload.claim_id});
  if(target==='stock')return shippingPage('stock','ALL',n.payload.arrival_id);
  if(target==='parcel'){
   return messageParcelPage(n.payload.parcel_id,[view],n.kind==='SHIP_FEE',n.kind==='SHIP_RECEIVED');
@@ -297,7 +307,7 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
   box.replaceChildren(el('div',{class:'car-line'},el('h2',{},inbox?'未读消息':'最近消息'),all),...rows.map(n=>{
    const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
    const receipt=n.kind==='SHIP_RECEIVED'&&target==='parcel';
-   const label=target==='stock'?'囤货':receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
+   const label=target==='order'?'认领记录':target==='stock'?'囤货':receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
    const caption=receipt?(n.payload.user_name||'车员')+' 已确认收货 · 发货单 '+String(n.payload.parcel_id).slice(0,8):title+(n.payload?.label?' · '+n.payload.label:'');
    const note=el('span',{},caption),time=el('small',{},formatTime(n.created_at));
    const body=target?el('button',{type:'button',class:'message-open',disabled:locked,
@@ -312,9 +322,10 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
  render();
  return box;
 }
-// Detail omits is_participant. Consult the account's own list on direct links too.
+// Older detail responses may omit is_participant.
 async function viewingOwnCarAsMember(c){
  if(!c.is_owner||preferredRole()!=='member')return false;
+ if(typeof c.is_participant==='boolean')return c.is_participant;
  return (await b2Rpc('list')).some(row=>row.id===c.id&&row.is_owner&&row.is_participant);
 }
 function homeTasks(view){
@@ -465,7 +476,7 @@ function reduceForm(c,id,byMember){
  return box;
 }
 function expandForm(c,id,byMember){
- if(!c.is_owner||c.set_count<=0||Date.now()>=new Date(c.cutoff).getTime()||c.set_count>=100)return null;
+ if(!c.is_owner||c.set_count<=0||(Date.parse(c.server_now)||Date.now())>=new Date(c.cutoff).getTime()||c.set_count>=100)return null;
  const count=input('expand-count',1,'number',{min:1,max:100-c.set_count,step:1});
  let pending=null;
  const submit=button('确认追加套数',async()=>{
@@ -502,17 +513,22 @@ function shareControl(link){
 }
 function setLabel(s){if(s.state==='locked'&&s.accept_vacancies)return '已锁车 · 空位开放';return ({open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'})[s.state]||s.state;}
 function seatVacancy(s){return s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位';}
-async function detail(id,byMember=false,section='board',task='manage'){
+async function detail(id,byMember=false,section='board',task='manage',guard=null){
  setPageMode('app');
  const source=await b2Rpc('detail',{id}),asMember=await viewingOwnCarAsMember(source);
  const c=asMember?{...source,is_owner:false}:source;
- const ownClaims=asMember?new Set():null;
- if(asMember){
-  try{
-   const progress=await d1Rpc('progress.list',{carId:id});
-   for(const row of progress.claims)if(row.user_uid===me.uid)ownClaims.add(row.claim_id);
-  }catch{tell('暂时无法核对本人的认领，刷新后可再试取消认领。');}
+ if(guard&&!guard())return;
+ const closed=Date.parse(c.cutoff)<=Date.parse(c.server_now||new Date().toISOString());
+ const canCancel=cl=>c.is_owner||(cl.is_mine===true&&!closed&&c.return_rule==='before_formed'&&
+  c.sets.some(s=>s.no===cl.set_no&&s.state==='open'));
+ const repeated=new Set(),seen=new Set();
+ for(const cl of c.claims||[]){
+  if(cl.status!=='ACTIVE')continue;
+  if(seen.has(cl.user_name))repeated.add(cl.user_name);
+  seen.add(cl.user_name);
  }
+ const displayName=(cl,seat=false)=>!cl?'':cl.user_name+(cl.is_mine?'（我）':'')+
+  (seat&&!cl.is_mine&&repeated.has(cl.user_name)?' · '+cl.id.slice(0,8):'');
  route(id);setMainArea('car',c.is_owner?'owner':'member');const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
@@ -527,14 +543,14 @@ async function detail(id,byMember=false,section='board',task='manage'){
    b.setAttribute('aria-pressed',String(Boolean(i)===byMember));
   });
   const header=byMember?['成员',...c.sets.map(s=>'第'+s.no+'套')]:['套数',...c.members.map(m=>m.name)];
-  const tableRows=byMember?c.members.map(m=>[m.name,...c.sets.map(s=>claimFor(s.no,m.name)?.user_name||seatVacancy(s))]):c.sets.map(s=>['第'+s.no+'套 · '+setLabel(s),...c.members.map(m=>claimFor(s.no,m.name)?.user_name||seatVacancy(s))]);
+  const tableRows=byMember?c.members.map(m=>[m.name,...c.sets.map(s=>displayName(claimFor(s.no,m.name),true)||seatVacancy(s))]):c.sets.map(s=>['第'+s.no+'套 · '+setLabel(s),...c.members.map(m=>displayName(claimFor(s.no,m.name),true)||seatVacancy(s))]);
   table.replaceChildren(el('table',{class:'seat-table'},el('thead',{},el('tr',{},header.map(v=>el('th',{},v)))),el('tbody',{},tableRows.map(r=>el('tr',{},r.map((v,i)=>el(i?'td':'th',{},v)))))));
  }
  drawBoard(byMember);
- const claimRows=active.map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、'),(c.is_owner||(ownClaims?ownClaims.has(cl.id):cl.user_name===me.nickname))?button('取消认领',async()=>{const reason=await askDialog({title:'确认取消认领',message:'取消后将保留历史记录，涉及退款请私下沟通。',summary:el('div',{},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')),reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});if(reason===null)return;await b2Rpc('orders.cancel',{carId:c.id,claimId:cl.id,reason,commandId:crypto.randomUUID()});try{await detail(id,byMember);tell('认领已取消，排表已刷新。');}catch{tell('认领已取消，请刷新车次查看最新排表。');}},'quiet'):null));
- const historyRows=(c.claims||[]).filter(cl=>cl.status!=='ACTIVE').map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')+' · '+({SQUEEZED:'被挤',CANCELLED:'已取消',MOVED:'已顺延'}[cl.status]||cl.status)));
+ const claimRows=active.map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+displayName(cl)+' · '+cl.member_ids.join('、')+' · '+cl.id.slice(0,8),canCancel(cl)?button('取消认领',async()=>{const reason=await askDialog({title:'确认取消认领',message:'取消后将保留历史记录，涉及退款请私下沟通。订单 '+cl.id.slice(0,8),summary:el('div',{},'第'+cl.set_no+'套 · '+cl.user_name+' · '+cl.member_ids.join('、')),reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});if(reason===null)return;await b2Rpc('orders.cancel',{carId:c.id,claimId:cl.id,view:c.is_owner?'owner':'member',revision:c.revision,reason,commandId:crypto.randomUUID()});try{await detail(id,byMember);tell('认领已取消，排表已刷新。');}catch{tell('认领已取消，请刷新车次查看最新排表。');}},'quiet'):null));
+ const historyRows=(c.claims||[]).filter(cl=>cl.status!=='ACTIVE').map(cl=>el('div',{class:'status'},'第'+cl.set_no+'套 · '+displayName(cl)+' · '+cl.member_ids.join('、')+' · '+(cl.cutoff_cancelled?'截车取消':({SQUEEZED:'被挤',CANCELLED:'已取消',MOVED:'已顺延'}[cl.status]||cl.status))));
  const historyBox=historyRows.length?el('details',{class:'fold'},el('summary',{},'认领历史 · '+historyRows.length),historyRows):null;
- const beforeCutoff=Date.parse(c.cutoff)>Date.now();
+ const beforeCutoff=!closed;
  const lockable=c.sets.filter(s=>!s.locked_at&&(s.state==='formed'||s.state==='open'&&beforeCutoff||s.state==='partial_cancelled'&&active.some(cl=>cl.set_no===s.no)));
  const openLocked=c.sets.filter(s=>s.state==='locked'&&s.accept_vacancies);
  const reduceBox=reduceForm(c,id,byMember),expandBox=expandForm(c,id,byMember);
@@ -585,7 +601,9 @@ async function detail(id,byMember=false,section='board',task='manage'){
   el('div',{class:'car-overview'},thumb,el('div',{},el('h1',{},c.title),
    el('p',{},c.artist+' · 车主 '+c.owner_name),el('strong',{},c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
    el('small',{},c.set_count===0?'已取消，历史记录仍可查看。':formatTime(c.cutoff)+' 截车'))),
-  el('div',{class:'detail-tools'},fulfillmentEntry(c),billingCarControls(c,byMember)),tabs);
+  el('div',{class:'detail-tools'},fulfillmentEntry(c),billingCarControls(c,byMember),
+   button(c.is_owner?'订单管理':'我的小卡',()=>ordersPage(c.is_owner?'owner':'member',{car:c.id}),'quiet')),tabs);
+ boardWatch=watchBoard(c,claimBox,guardFn=>detail(id,byMember,current,task,guardFn));
 }
 
 // Render a fresh server snapshot inside the claim-result dialog.
@@ -597,7 +615,7 @@ function claimBoard(c){
 }
 function claimForm(c,byMember=false){
  if(c.set_count===0)return el('div',{class:'status'},'此车次已取消，不能新增认领。');
- if(Date.parse(c.cutoff)<=Date.now())return el('div',{class:'status'},'此车次已截车，可查看排表，不能新增认领。');
+ if(Date.parse(c.cutoff)<=(Date.parse(c.server_now)||Date.now()))return el('div',{class:'status'},'此车次已截车，可查看排表，不能新增认领。');
  if(!c.sets.some(s=>s.state==='open'||s.state==='locked'&&s.accept_vacancies))return el('div',{class:'status'},'当前没有可认领的空位。');
  const rows=[];
  const quantityLimit=Math.max(0,Math.min(100,Number(c.set_count)||0));

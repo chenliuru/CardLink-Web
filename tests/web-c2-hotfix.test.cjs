@@ -20,7 +20,7 @@ test('one-set owner can cancel the whole car; zero sends revision and confirmati
 });
 test('cancelled car is visibly closed and backend prevents new claims or expansion',()=>{
  assert.match(app,/c\.set_count===0.*此车次已取消/);
- assert.match(app,/c\.set_count<=0\|\|Date\.now/);
+ assert.match(app,/c\.set_count<=0\|\|\(Date\.parse\(c\.server_now\)\|\|Date\.now\(\)\)>=new Date\(c\.cutoff\)/);
  assert.match(sql,/car\.set_count=0 or now\(\)>=car\.cutoff/);
  assert.match(sql,/car\.set_count=0 or clock_timestamp\(\)>=car\.cutoff/);
  assert.match(sql,/reduce_target<0/);assert.match(sql,/CAR_CANCELLED/);
