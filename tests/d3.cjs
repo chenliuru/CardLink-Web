@@ -10,7 +10,7 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
  const ext=(op,p)=>rpc('extension.'+op,p),history=view=>ext('list',{view});
  const request=(ids,days=8)=>ext('request',{ids,days,reason:'等下一车'});
  const feed=async view=>(await rpc('notifications.listRole',{view},'cl_web_c24')).rows;
- const job=()=>admin('select cl_web_d3_job()');
+
  const stock=()=>rpc('stock.list');
  const read=file=>fs.readFileSync(__dirname+'/../frontend/'+file,'utf8');
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
@@ -27,6 +27,20 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
   assert(!w.ui.working(),q('#notice').textContent);
  };
  const press=label=>[...doc.querySelectorAll('button')].find(x=>x.textContent===label);
+ // Use separate transactions so the database clock crosses the deadline with no client RPC.
+ const timed=id();
+ await user('n');
+ await admin(`insert into cl_web_bills(id,car_id,owner_uid,user_uid,title,original_cents,active_cents,status,due_at)
+   values('${timed}','${c1}','o','n','模拟计时',100,100,'UNPAID',clock_timestamp()+interval '1 second')`);
+ const delivery=await admin(`select id from cl_web_notifications where payload->>'bill_id'='${timed}' and deliver_at>now()`);
+ assert.equal(delivery.length,1);
+ assert(!(await feed('member')).some(r=>r.id===delivery[0].id));
+ await rpc('notifications.readAll',{view:'member'},'cl_web_c24');
+ await new Promise(resolve=>setTimeout(resolve,1150));
+ assert.equal((await feed('member'))[0].id,delivery[0].id);
+ await admin(`delete from cl_web_bills where id='${timed}'`);
+ assert(!(await feed('member')).some(r=>r.id===delivery[0].id));
+ console.log('PASS D3.1 real clock transition with no client or worker, future message survives read-all');
  await db.exec('begin');
  try{
   await user('m');
@@ -39,7 +53,10 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
   const statuses=['UNPAID','REJECTED','PAID','CANCELLED','PENDING_REVIEW','NO_PAYMENT'];
   await admin(`insert into cl_web_bills(car_id,owner_uid,user_uid,title,original_cents,active_cents,status,due_at)
    values ${statuses.map(s=>`('${c1}','o','m','模拟${s}',100,100,'${s}',now()-interval '1 second')`).join(',')}`);
-  await job();await job();
+  const queued=await admin("select kind,deliver_at>now() as future from cl_web_notifications where not suspended and recipient_uid='m'");
+  assert.equal(queued.length,10);
+  assert.equal(queued.filter(x=>x.future).length,7);
+  assert.equal((await rpc('notifications.list',{},'cl_web_c24')).length,3);
   assert.deepEqual((await feed('member')).map(r=>r.kind).sort(),['BILL_OVERDUE','BILL_OVERDUE','STOCK_SOON']);
   assert.equal((await feed('owner')).length,0);
   await w.ui.inboxPage('member');
@@ -47,14 +64,21 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
   assert.equal(q('.focus-stock input').value,a);
   await w.ui.inboxPage('member');await click(q('[aria-label*="查看账单"]'));
   assert.match(q('#app').textContent,/账单详情/);
-  await rpc('notifications.readAll',{view:'member'},'cl_web_c24');await job();
+  await rpc('notifications.readAll',{view:'member'},'cl_web_c24');
   assert.equal((await feed('member')).length,0);
+  const scheduled=()=>admin("select id from cl_web_notifications where not suspended and recipient_uid='m' and deliver_at>now() and read_at is null");
+  assert.equal((await scheduled()).length,7);
+  const future=(await scheduled())[0].id;
+  assert.equal((await rpc('notifications.read',{view:'member',notificationId:future},'cl_web_c24')).marked,0);
+  await admin(`update cl_web_notifications set deliver_at=now()-interval '1 second' where id='${future}'`);
+  assert.equal((await feed('member'))[0].id,future);
+  await admin(`update cl_web_notifications set deliver_at=now()+interval '1 day' where id='${future}'`);
   await admin(`update cl_web_bills set due_at=now()-interval '1 minute' where status='UNPAID'`);
   await admin(`update cl_web_arrivals set storage_due_at=now()-interval '1 hour' where id='${a}'`);
   assert.deepEqual((await feed('member')).map(r=>r.kind).sort(),['BILL_OVERDUE','STOCK_EXPIRED']);
   await admin("update cl_web_bills set status='PENDING_REVIEW' where status='UNPAID'");
   assert.deepEqual((await feed('member')).map(r=>r.kind),['STOCK_EXPIRED']);
-  console.log('PASS D3 timer, 72h boundary, overdue states, dedup after read, changed deadlines, inbox to bill and stock');
+  console.log('PASS D3.1 scheduled delivery before login, 72h boundary, overdue states, dedup after read, changed deadlines, inbox to bill and stock');
   await w.ui.shippingPage('stock');
   for(const x of [a,b])q('.ship-stock input[value="'+x+'"]').click();
   await click(press('申请延期'),true);
