@@ -1,0 +1,185 @@
+'use strict';
+// E1.0. One claim is one order. Each member in that claim has its own arrival and parcel.
+const orderStages={OPEN:'拼车中',FORMED:'待锁车',WAITING:'未到货',STOCK:'囤货中',REQUESTED:'已申请发货',PACKED:'已打包',SENT:'待收货',DONE:'已完成',HISTORY:'已取消'};
+function stageFor(order,card){
+ if(order.status==='SQUEEZED')return '已被挤';
+ if(order.status==='MOVED')return '已顺延';
+ if(order.cancel_reason==='CUTOFF')return '截车取消';
+ return orderStages[card.stage]||'待核对';
+}
+function orderTotals(rows){
+ const t={active:0,estimate:0,billed:0,paid:0};
+ for(const {order,cards} of rows){
+  if(order.status!=='ACTIVE')continue;
+  for(const c of cards){
+   t.active++;
+   const cents=Number(c.cents);
+   if(!c.bill_id){t.estimate+=cents;continue;}
+   if(!billActive({status:c.bill_status}))continue;
+   t.billed+=cents;
+   if(c.bill_status==='PAID')t.paid+=cents;
+  }
+ }
+ return t;
+}
+async function ordersPage(view=preferredRole(),options={}){
+ const owner=view==='owner',peer=owner?'车员':'车主',account=me;
+ const rows=await e1Rpc('orders.list',{view});
+ if(account!==me)return;
+ if(!Array.isArray(rows))throw Error('订单未加载，请重试');
+ const labels=new Map(),names=new Map();
+ for(const o of rows){
+  if(!names.has(o.person))names.set(o.person,new Set());
+  names.get(o.person).add(o.person_ref);
+ }
+ for(const o of rows)labels.set(o.person_ref,o.person+(names.get(o.person).size>1?' · '+o.person_ref.slice(0,8):''));
+ const people=[...labels].map(([id,name])=>[id,name]);
+ const cars=[...new Map(rows.map(o=>[o.car_id,o.title]))].map(([id,title])=>[id,title+' · '+id.slice(0,6)]);
+ const query=input('orders-search',options.query||'','search',{placeholder:peer+'、车次、成员、订单号','aria-label':'搜索订单和小卡',autocomplete:'off'});
+ function dropdown(key,name,choices){
+  const value=choices.some(([id])=>id===options[key])?options[key]:choices[0][0];
+  const node=select('orders-'+key,choices,value);
+  node.setAttribute('aria-label',name);
+  return node;
+ }
+ const car=dropdown('car','筛选车次',[['','全部车次'],...cars]);
+ const person=dropdown('person','筛选'+peer,[['','全部'+peer],...people]);
+ const status=dropdown('status','筛选状态',[
+  ['ACTIVE','有效认领'],['ALL','全部记录'],['UNPAID',owner?'待收款':'待付款'],['PENDING_REVIEW','待核款'],['PAID','已核款'],
+  ...Object.entries(orderStages).filter(([k])=>k!=='HISTORY'),['HISTORY','取消与变动']]);
+ const groups=el('div',{class:'ledger-groups'}),summary=el('div',{class:'ledger-summary','aria-live':'polite'});
+ let group=options.group||'car';
+ const state=()=>({query:query.value,car:car.value,person:person.value,status:status.value,group});
+ const refresh=()=>ordersPage(view,state());
+ const by=sectionTabs([['car','按车次'],['person','按'+peer]],group,id=>{
+  group=id;
+  for(const b of by.children)b.dataset.key===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  draw();
+ },'订单分组');
+ const reset=button('重置',()=>{query.value=person.value=car.value='';status.value='ACTIVE';draw();},'quiet');
+ function matches(o,c){
+  const k=status.value;
+  if(k==='ALL')return true;
+  if(o.status!=='ACTIVE')return k==='HISTORY';
+  if(k==='UNPAID')return ['UNPAID','REJECTED'].includes(c.bill_status);
+  return k==='ACTIVE'||k===c.stage||k===c.bill_status;
+ }
+ function draw(){
+  const q=query.value.trim().toLowerCase(),map=new Map(),found=[];
+  for(const order of rows){
+   if((car.value&&order.car_id!==car.value)||(person.value&&order.person_ref!==person.value))continue;
+   const base=[labels.get(order.person_ref),order.title,order.artist,order.id].join(' ').toLowerCase();
+   const cards=order.cards.filter(c=>matches(order,c)&&(!q||base.includes(q)||c.name.toLowerCase().includes(q)));
+   if(!cards.length)continue;
+   const key=group==='car'?order.car_id:order.person_ref;
+   if(!map.has(key))map.set(key,[]);
+   const pair={order,cards};map.get(key).push(pair);found.push(pair);
+  }
+  const t=orderTotals(found);
+  const metric=(label,value)=>el('div',{},el('small',{},label),el('strong',{},value));
+  summary.replaceChildren(metric('有效小卡',t.active+' 张'),metric(owner?'应收卡款':'应付卡款',cash(t.billed)),
+   metric('已核款',cash(t.paid)),metric(owner?'待收及待核':'待付及待核',cash(t.billed-t.paid)));
+  summary.hidden=!found.length||!t.active;
+  groups.replaceChildren();
+  if(!map.size)groups.append(el('p',{class:'empty'},rows.length?'没有符合条件的记录。':owner?'还没有车员认领小卡。':'还没有认领记录。'));
+  for(const [id,items] of map){
+   const first=items[0].order,totals=orderTotals(items);
+   const title=group==='car'?first.title:labels.get(id);
+   const sub=items.length+' 笔 · '+totals.active+' 张有效'+(totals.estimate?' · 未出账预计 '+cash(totals.estimate):'');
+   groups.append(el('section',{class:'ledger-group'},
+    el('div',{class:'ledger-heading'},el('h2',{},title),el('small',{},sub)),
+    items.map(({order,cards})=>orderEntry(order,cards,group==='car'?labels.get(order.person_ref):order.title,view,refresh,options.focus))));
+  }
+  reset.hidden=!q&&!car.value&&!person.value&&status.value==='ACTIVE';
+ }
+ for(const filter of [car,person,status])filter.addEventListener('change',draw);
+ query.addEventListener('input',draw);
+ setPageMode('app');route();setMainArea('orders',view);
+ panel(pageTitle(owner?'订单管理':'我的小卡',refresh),
+  el('div',{class:'ledger-filters'},el('div',{class:'search-field'},icon('find'),query),car,person,status),
+  el('div',{class:'ledger-bar'},by,reset),summary,
+  el('small',{class:'ledger-note'},'金额仅统计筛选范围内已出账的有效卡款，补款和邮费请看账单。'),groups);
+ draw();
+}
+function orderEntry(o,cards,title,view,refresh,focus){
+ const all=o.cards,active=o.status==='ACTIVE',lines=el('div',{class:'ledger-lines'});
+ const actions=el('div',{class:'ledger-actions'},button('查看排表',()=>detail(o.car_id),'quiet'));
+ const bills=new Set(),parcels=new Set();
+ for(const c of all){
+  const pay=c.bill_status?billStatus[c.bill_status]:active?'未出账':'';
+  const when=[[c.arrived_at,'到货'],[c.stage==='STOCK'&&c.due_at,'囤货到期'],[c.shipped_at,'发货'],[c.received_at,'收货']]
+   .filter(([date])=>date).map(([date,verb])=>verb+' '+formatTime(date));
+  lines.append(el('div',{class:'ledger-card'},el('strong',{},c.name),
+   el('span',{},cash(c.cents)),el('span',{},[stageFor(o,c),pay].filter(Boolean).join(' · ')),
+   when.length?el('small',{},when.join(' · ')):null));
+  if(c.bill_id)bills.add(c.bill_id);
+  if(c.parcel_id)parcels.add(c.parcel_id);
+ }
+ for(const id of bills)actions.append(button('卡款账单'+(bills.size>1?' '+id.slice(0,6):''),()=>messageBillPage({kind:'CARD',payload:{bill_id:id}},view),'quiet'));
+ for(const id of parcels)actions.append(button('发货单 '+id.slice(0,8),()=>messageParcelPage(id,[view]),'quiet'));
+ if(active&&o.locked_at)actions.append(button('采购进度',()=>fulfillmentPage(o.car_id),'quiet'));
+ if(view==='member'&&all.some(c=>c.stage==='STOCK'))actions.append(button('查看囤货',()=>shippingPage('stock','ALL',all.find(c=>c.stage==='STOCK').arrival_id),'quiet'));
+ if(o.can_cancel)actions.append(button('取消认领',async()=>{
+  const reason=await askDialog({title:'取消整笔认领？',message:'将取消这笔认领的全部 '+all.length+' 张小卡。已付款项请私下处理。',
+   summary:el('div',{},o.title+' · 第'+o.set_no+'套 · '+o.person+' · '+all.map(c=>c.name).join('、')),
+   reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});
+  if(!reason)return;
+  await b2Rpc('orders.cancel',{view,carId:o.car_id,claimId:o.id,revision:o.revision,reason,commandId:crypto.randomUUID()});
+  try{await refresh();tell('认领已取消，可在「取消与变动」查看。');}catch{tell('已取消，请刷新订单。');}
+ },'quiet'));
+ const reason={CUTOFF:'截车时未成车',SET_REDUCED:'车主减套'}[o.cancel_reason]||o.cancel_reason;
+ const content=el('div',{class:'ledger-detail'},el('small',{},'订单号 '+o.id+' · '+formatTime(o.created_at)),
+  cards.length!==all.length?el('p',{},'筛选命中 '+cards.length+' 张，以下为整笔认领。'):null,lines,
+  !active&&reason?el('p',{},'变动原因 · '+reason):null,
+  all.some(c=>c.resolution==='PENDING')?el('p',{class:'bill-warning'},'有款项待私下处理，请查看卡款账单。'):null,actions);
+ const stages=[...new Set(cards.map(c=>stageFor(o,c)))];
+ const amount=cards.reduce((n,c)=>n+Number(c.cents),0);
+ return orderRow(title+' · 第'+o.set_no+'套',o.id.slice(0,8)+' · '+cards.map(c=>c.name).join('、'),
+  active?(cards.some(c=>!c.bill_id)?'预计 ':'')+cash(amount):'',stages.length>1?'多种进度':stages[0],
+  active?'live-tag':'muted-tag',content,focus===o.id);
+}
+
+// Probe only the revision while the board is in use. Never discard form contents.
+function watchBoard(car,box,reload){
+ const page=root.firstElementChild,account=me,view=activeRole;
+ const clock=Date.parse(car.server_now)||Date.now(),due=Date.parse(car.cutoff)-clock;
+ const hint=el('div',{class:'board-hint',role:'status',hidden:true});
+ page.querySelector('.detail-tools').after(hint);
+ let stopped=false,pending=false,timer,deadline,last=performance.now();
+ const here=()=>!stopped&&root.firstElementChild===page&&me===account&&activeRole===view;
+ const safe=()=>here()&&!working&&document.visibilityState!=='hidden'&&!document.querySelector('dialog[open]')
+  &&!page.hasAttribute('data-edited')&&![...(box?.querySelectorAll('.claim-quantity')||[])].some(node=>Number(node.textContent)>0);
+ function notice(text){hint.hidden=false;hint.textContent=text;}
+ function activity(){
+  if(stopped||timer||!hint.hidden)return;
+  timer=setTimeout(()=>{timer=null;void check();},Math.max(1000,15000-(performance.now()-last)));
+ }
+ async function check(force=false){
+  if(!here()||pending||document.visibilityState==='hidden'||working)return;
+  if(!force&&performance.now()-last<750&&due>1000)return;
+  pending=true;last=performance.now();
+  try{
+   const next=await e1Rpc('board.check',{id:car.id});
+   if(!here())return;
+   if(next.revision===car.revision&&next.closed===(due<=0)){hint.hidden=true;return;}
+   if(safe()){
+    const y=window.scrollY;
+    await reload(safe);
+    if(!here()){if(me===account&&view===activeRole&&y&&root.querySelector('.seat-table'))window.scrollTo(0,y);return;}
+   }
+   notice('排表有更新，已保留当前输入。请点顶部刷新查看最新排表。');
+  }catch{if(here())notice('排表同步暂时失败，请点顶部刷新重试。');}
+  finally{pending=false;}
+ }
+ function atCutoff(){
+  if(!here()||document.visibilityState==='hidden')return;
+  const left=due-(performance.now()-start);
+  if(left>0)deadline=setTimeout(atCutoff,Math.min(left+100,2147483647));
+  else if(pending||working)deadline=setTimeout(atCutoff,1000);
+  else void check(true);
+ }
+ const start=performance.now();
+ if(due>0)atCutoff();
+ activity();
+ return {activity,check,stop(){stopped=true;clearTimeout(timer);clearTimeout(deadline);}};
+}
