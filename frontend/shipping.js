@@ -283,8 +283,22 @@ function shipStatus(s){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
  return {UNPAID:'待补邮',REJECTED:'补邮未通过',PENDING_REVIEW:'待核款',PAID:'待打包',NO_PAYMENT:'待打包'}[s.bill_status]||'请核对账单';
 }
-function parcelCard(s,view,settings){
- const owner=view==='owner',refresh=()=>shippingPage(view),ref={id:s.id,revision:s.revision};
+async function messageParcelPage(id,views,fee=false){
+ for(const view of views){
+  const s=(await shipRpc('parcel.list',{view})).find(row=>row.id===id);
+  if(!s)continue;
+  if(fee&&s.bill_id)return messageBillPage({kind:'SHIP_FEE',payload:{bill_id:s.bill_id}},view);
+  const settings=await shipRpc('rules.get');
+  const refresh=()=>messageParcelPage(id,[view]);
+  const card=parcelCard(s,view,settings,refresh);
+  card.querySelector('.ship-manifest').open=true;
+  messageDetail('发货单详情','全部发货单',()=>shippingPage(view),refresh,card);
+  return;
+ }
+ throw Error('找不到对应的发货单，或你已无权查看。');
+}
+function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
+ const owner=view==='owner',ref={id:s.id,revision:s.revision};
  const state=s.state,live=!['CANCELLED','SHIPPED'].includes(state);
  const save=async(action,values,message)=>{
   await shipRpc('parcel.'+action,{...ref,...values,commandId:crypto.randomUUID()});await refresh();tell(message);

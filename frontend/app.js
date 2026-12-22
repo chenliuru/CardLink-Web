@@ -108,6 +108,30 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 const notificationNames={PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
+function messageTarget(n){
+ const p=n.payload||{};
+ if(!Object.hasOwn(notificationNames,n.kind))return null;
+ if(n.kind.startsWith('SHIP_'))return p.parcel_id?'parcel':null;
+ if(n.kind.startsWith('BATCH_'))return p.batch_id||p.bill_id?'batch':null;
+ return p.bill_id?'bill':null;
+}
+function messageDetail(title,allLabel,showAll,refresh,content){
+ const heading=el('h1',{tabindex:'-1'},title);
+ panel(el('div',{class:'car-line'},button('‹ 返回首页',home,'quiet'),button(allLabel,showAll,'quiet')),
+  el('div',{class:'car-line'},heading,button('刷新',refresh,'quiet')),content);
+ heading.focus({preventScroll:true});window.scrollTo(0,0);
+}
+async function openMessage(n){
+ const target=messageTarget(n);
+ if(!target)throw Error('这条消息没有关联单据。');
+ if(target==='parcel'){
+  const views=['SHIP_EDIT','SHIP_CANCEL'].includes(n.kind)?['member','owner']:
+   ['SHIP_REQUEST','SHIP_APPEND','SHIP_REMOVE'].includes(n.kind)?['owner']:['member'];
+  return messageParcelPage(n.payload.parcel_id,views,n.kind==='SHIP_FEE');
+ }
+ const view=['EXTRA_BILL_CREATED','BATCH_PROOF_APPROVED','BATCH_PROOF_REJECTED'].includes(n.kind)?'member':'owner';
+ return messageBillPage(n,view);
+}
 async function unreadMessages(){
  const rows=await c24Rpc('notifications.list',{limit:5,unreadOnly:true});
  return rows.filter(n=>!n.read_at);
@@ -117,9 +141,24 @@ function homeMessages(messages){
  const box=el('section',{class:'share-area home-messages','aria-label':'消息'});
  // Several rows can be read quickly. Refill only after the last write finishes.
  const pending=new Set();
- let current=messages,revision=0,readingAll=false;
+ let current=messages,revision=0,readingAll=false,opening=null;
+ async function visit(n){
+  if(opening||readingAll||pending.has(n.id))return;
+  opening=n.id;render();
+  try{
+   await openMessage(n);
+   try{
+    await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});
+   }catch{
+    tell('已打开单据，但未能标记已读。可返回首页重试。');
+   }
+  }finally{
+   opening=null;
+   if(box.isConnected)render();
+  }
+ }
  async function markAll(){
-  if(readingAll||pending.size||!current.length)return;
+  if(opening||readingAll||pending.size||!current.length)return;
   readingAll=true;
   const version=++revision;
   render();
@@ -138,7 +177,7 @@ function homeMessages(messages){
   await refill(version);
  }
  async function markRead(n){
-  if(readingAll||pending.has(n.id))return;
+  if(opening||readingAll||pending.has(n.id))return;
   pending.add(n.id);revision++;render();
   try{
    await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});
@@ -162,13 +201,20 @@ function homeMessages(messages){
  function render(){
   const rows=current.filter(n=>!pending.has(n.id));
   box.hidden=!rows.length;
-  const busy=readingAll||pending.size>0;
+  const locked=readingAll||!!opening,busy=locked||pending.size>0;
   box.setAttribute('aria-busy',String(busy));
   const all=el('button',{type:'button',class:'quiet read-all',disabled:busy,onClick:markAll,
    title:'标记当前账号的全部未读消息，包括未展示的消息'},readingAll?'标记中…':'全部已读');
-  box.replaceChildren(el('div',{class:'car-line'},el('h2',{},'消息'),all),...rows.map(n=>
-   el('div',{class:'status'},el('span',{},notificationNames[n.kind]||n.kind),
-    el('small',{},formatTime(n.created_at)),el('button',{type:'button',class:'quiet',disabled:readingAll,onClick:()=>markRead(n)},'标记已读'))));
+  box.replaceChildren(el('div',{class:'car-line'},el('h2',{},'消息'),all),...rows.map(n=>{
+   const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
+   const label=target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
+   const note=el('span',{},title),time=el('small',{},formatTime(n.created_at));
+   const body=target?el('button',{type:'button',class:'message-open',disabled:locked,
+     'aria-label':title+'，查看'+label,onClick:()=>run(()=>visit(n))},note,time,
+     el('strong',{'aria-hidden':'true'},opening===n.id?'打开中…':'查看'+label+' ›')):el('div',{class:'message-text'},note,time);
+   return el('div',{class:'status'},body,el('button',{type:'button',class:'quiet mark-one',
+    disabled:locked,onClick:()=>markRead(n)},'标记已读'));
+  }));
  }
  render();
  return box;

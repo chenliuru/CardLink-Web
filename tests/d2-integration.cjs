@@ -37,6 +37,7 @@ async function main(current=false){
  if(current){
   await db.exec('reset role');await db.exec(sql('d2-3'));await db.exec(sql('d2-3'));await db.exec(sql('d2-3-2'));await db.exec(sql('d2-3-2'));await db.exec(sql('d2-3-3'));await db.exec(sql('d2-3-3'));await db.exec(sql('d2-3-4'));await db.exec(sql('d2-3-4'));await db.exec('set role authenticated');
   await require('./d233.cjs')({db,rpc,id,user});
+  await require('./d235.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   await require('./d232.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   for(const [arrival,remove,custom] of [[arrive,false,true],[arrive,false,false],[null,true,false],[null,false,false]]){
    await db.exec('begin');
