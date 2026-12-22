@@ -620,16 +620,8 @@ body:has(.finder[open]){overflow:hidden}
  .member-tasks .todo-item strong{font-size:21px}
 }
 
-.stock-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:10px}
-.stock-actions button{flex:1 1 auto}
-.stock-actions button.quiet{border:1px solid var(--line);color:var(--accent)}
-.stock-actions button:disabled{opacity:.6}
-.ship-stock .pending-note,.extension-range strong,.extension-dates strong{color:var(--accent)}
 .focus-stock{outline:2px solid var(--accent);outline-offset:2px;scroll-margin-block:90px}
-.extension-card,.extension-dates{overflow-wrap:anywhere}
-.extension-card p{margin:6px 0;font-size:14px;white-space:pre-wrap}
-.extension-card small,.extension-dates small{color:var(--muted)}
-.extension-range,.extension-dates li{display:grid;gap:4px;background:var(--soft);padding:10px 12px;border-radius:10px;font-size:14px;margin:10px 0}
-.extension-dates{list-style:none;padding:0;max-height:28vh;overflow:auto}
-.extension-dates li{background:white}
-@media(max-width:420px){.section-tabs:has([data-key=extensions]) .section-link{padding-inline:3px;font-size:13px}}
+.carrier-options{display:flex;flex-wrap:wrap;gap:6px}
+.carrier-options:not(:empty){margin-top:8px}
+.carrier-options button.quiet{color:var(--accent);background:white;border:1px solid var(--line);border-radius:10px;min-height:36px;padding:5px 10px}
+#ship-hint{font-size:13px;line-height:1.5}

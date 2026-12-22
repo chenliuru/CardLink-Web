@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),{JSDOM}=require('jsdom'),fs=require('node:fs');
-module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
+module.exports=async({sql,db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
  const admin=async sql=>{await db.exec('reset role');const r=await db.query(sql);await db.exec('set role authenticated');return r.rows};
  const denied=async(fn,pattern)=>{
   await db.exec('savepoint guard');
@@ -20,7 +20,7 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
  w.scrollTo=()=>{};
  w.stub={rpc:async(name,{p_action,p})=>({data:name==='cl_web_b2'?[]:await rpc(p_action,p,name)})};
  w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+
-  '\ndb=window.stub;me={nickname:"测试"};window.ui={shippingPage,extensionsPage,inboxPage,home,working:()=>working};');
+  '\ndb=window.stub;me={nickname:"测试"};window.ui={shippingPage,inboxPage,home,working:()=>working};');
  const click=async(el,dialog=false)=>{
   assert(el);el.click();if(dialog){assert(q('dialog'));return;}
   for(let i=0;i<300&&w.ui.working();i++)await new Promise(done=>setTimeout(done,5));
@@ -81,45 +81,32 @@ module.exports=async({db,rpc,id,user,c1,rates,recipient,a,b,c,d,e})=>{
   console.log('PASS D3.1 scheduled delivery before login, 72h boundary, overdue states, dedup after read, changed deadlines, inbox to bill and stock');
   await w.ui.shippingPage('stock');
   for(const x of [a,b])q('.ship-stock input[value="'+x+'"]').click();
-  await click(press('申请延期'),true);
-  q('#extend-days').value='0';press('提交申请').click();assert.match(q('.action-error').textContent,/整数/);
-  q('#extend-days').value='7';q('#extend-reason').value='等下一车';
-  await click(press('提交申请'));assert.equal(doc.querySelectorAll('.extension-card').length,2);
-  const entries=await history('member'),one=entries.find(r=>r.arrival_id===a),two=entries.find(r=>r.arrival_id===b);
-  assert.equal(one.reason,'等下一车');assert.equal(Date.parse(one.requested_until)-Date.parse(one.created_at),7*86400000);
-  assert.equal(Date.parse(two.requested_until)-Date.parse(two.prior_due),7*86400000);
-  await denied(()=>request([a,c]),/待审批/);
-  assert.equal((await history('member')).length,2);
-  await denied(()=>ext('approve',{id:one.id}),/无权/);
-  await user('p');assert.deepEqual(await history('owner'),[]);
-  await denied(()=>ext('reject',{id:one.id,reason:'拒绝'}),/无权/);
-  await user('o');assert.equal((await ext('count')).count,2);
-  await rpc('notifications.readAll',{view:'member'},'cl_web_c24');
-  assert.equal((await feed('owner')).length,2);
-  await w.ui.inboxPage('owner');await click(q('[aria-label*="查看延期记录"]'));
-  assert(q('.extension-card.focus-stock'));
-  await click([...doc.querySelectorAll('.extension-card')].find(x=>x.textContent.includes('套 · A')).querySelector('.primary'),true);
-  await click(press('确认通过延期'));
-  await denied(()=>ext('approve',{id:one.id}),/已处理/);
-  await denied(()=>ext('reject',{id:two.id}),/驳回原因/);
-  await click(press('驳回'),true);q('#action-reason').value='请先合邮';await click(press('确认驳回'));
-  assert.equal((await ext('count')).count,0);assert.equal((await feed('owner')).length,0);
-  await user('m');
-  assert.deepEqual((await feed('member')).map(x=>x.kind).sort(),['STORAGE_APPROVED','STORAGE_REJECTED']);
-  await w.ui.inboxPage('member');await click(q('[aria-label*="已驳回"]'));
-  assert.match(q('.focus-stock').textContent,/请先合邮/);
-  assert.equal((await stock()).find(r=>r.id===b).storage_due_at,two.prior_due);
+  assert(!press('申请延期'));assert(!q('[data-key=extensions]'));
+  // Seed pre-upgrade activity through the real D3 API, then retire it under the same transaction.
+  await request([a,b]);const records=await history('member'),approved=records.find(r=>r.arrival_id===a);
+  await user('o');await ext('approve',{id:approved.id});
+  assert.equal((await ext('count')).count,1);
+  const reminders=()=>admin("select id,kind,deliver_at,expires_at,suspended,read_at from cl_web_notifications where deliver_at is not null order by id");
+  const before=await reminders();
+  await db.exec('reset role');await db.exec(sql('d3-2-preview'));await db.exec('set role authenticated');
+  assert.equal((await ext('count')).count,1);
+  await db.exec('reset role');await db.exec(sql('d3-2'));await db.exec(sql('d3-2'));await db.exec('set role authenticated');
+  assert.deepEqual(await reminders(),before);
+  assert.deepEqual(await history('owner'),[]);assert.equal((await ext('count')).count,0);
+  assert(!(await feed('owner')).some(r=>r.kind==='STORAGE_REQUEST'));
+  const pending=records.find(r=>r.arrival_id===b);
+  for(const action of ['approve','reject'])await denied(()=>ext(action,{id:pending.id,reason:'模拟'}),/已取消/);
+  await user('m');await denied(()=>request([c]),/已取消/);
+  await denied(()=>ext('withdraw',{id:pending.id}),/已取消/);
+  assert(!(await feed('member')).some(r=>r.kind.startsWith('STORAGE_')));
+  assert.deepEqual((await admin('select state from cl_web_extensions order by state')).map(r=>r.state),['APPROVED','VOID']);
   await admin(`update cl_web_arrivals set storage_due_at=now() where id='${a}'`);
   const card=(await stock()).find(r=>r.id===a);
-  assert.equal(card.storage_due_at,one.requested_until);assert.equal(card.original_due_at,one.prior_due);
-  await request([b,c]);const next=(await history('member')).filter(x=>x.state==='PENDING');
-  await ext('withdraw',{id:next.find(x=>x.arrival_id===b).id});
-  await admin(`delete from cl_web_arrivals where id='${c}'`);
-  assert.deepEqual((await history('member')).map(x=>x.state).sort(),['APPROVED','REJECTED','VOID','WITHDRAWN']);
-  await request([b]);await user('o');await rpc('rules.save',{...rates,base_cents:0,remote_cents:0,catalog:[]});
-  await user('m');await rpc('parcel.create',{...recipient,ids:[b],stockIds:[a,b],quantities:[],expectedCents:0,payCents:0,ruleRevision:1});
-  assert.equal((await history('member')).filter(x=>x.state==='VOID').length,2);
-  await denied(()=>request([b]),/同一车主/);
-  console.log('PASS D3 DOM + PostgreSQL: multi-card request, ownership, approval, rejection, history, withdrawal, recalculation, undo and reservation');
+  assert.equal(card.storage_due_at,approved.requested_until);
+  assert(!('pending' in card));assert(!('original_due_at' in card));
+  assert.equal((await stock()).find(r=>r.id===b).storage_due_at,pending.prior_due);
+  await w.ui.shippingPage('stock');assert.doesNotMatch(q('#app').textContent,/延期|审批/);
+  await user('o');await w.ui.shippingPage('owner');assert.doesNotMatch(q('#app').textContent,/延期|审批/);
+  console.log('PASS D3.2 retirement, rollback, cached requests blocked, approval floor, scheduled inbox and shipping intact');
  }finally{w.close();await db.exec('rollback');}
 };

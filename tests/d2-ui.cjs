@@ -192,9 +192,27 @@ module.exports=async function d2UI(user,rpc,arrive,remove=false,custom=false){
    await user('m');await w.draw('member');assert.doesNotMatch(q('.ship-actions').textContent,/移除小卡|追加小卡/);
    await user('o');await w.draw('owner');
   }
-  await click('登记发货');q('#ship-carrier').value='测试快递';q('#ship-tracking').value='DEMO1000';
+  await click('登记发货');
+  const type=(field,value)=>{q(field).value=value;q(field).dispatchEvent(new w.Event('input',{bubbles:true}))};
+  if(custom){
+   type('#ship-tracking','运单号： ｓｆ 0000 0000 00000');assert.equal(q('#ship-carrier').value,'顺丰速运');
+   type('#ship-tracking','YT0000000000000');assert.equal(q('#ship-carrier').value,'圆通速递');
+   type('#ship-tracking','770000000000000');assert.equal(q('#ship-carrier').value,'');
+   assert(q('.carrier-options button'));await click('申通快递');assert.equal(q('#ship-carrier').value,'申通快递');
+   type('#ship-carrier','测试快递');type('#ship-tracking','SF0000000000000');assert.equal(q('#ship-carrier').value,'测试快递');
+   await click('顺丰速运');
+  }else{type('#ship-tracking','DEMO1000');assert.equal(q('#ship-carrier').value,'');type('#ship-carrier','测试快递');}
   await click('确认发货');await until(()=>!w.busy());
-  await user('m');await w.draw('member');assert.match(d.body.textContent,/DEMO1000/);
+  if(custom){
+   await click('更正物流');assert.equal(q('#ship-carrier').value,'顺丰速运');
+   type('#ship-tracking','DEMO2000');assert.equal(q('#ship-carrier').value,'');
+   type('#ship-tracking','jt0000000000000');assert.equal(q('#ship-carrier').value,'极兔速递');
+   await click('保存更正');await until(()=>!w.busy());
+   console.log('PASS D3.2 auto-fill, numeric candidates, manual override, unknown tracking and correction');
+  }
+  await user('m');await w.draw('member');
+  if(custom){assert.match(d.body.textContent,/极兔速递/);assert.match(d.body.textContent,/JT0000000000000/);}
+  else assert.match(d.body.textContent,/DEMO1000/);
   await w.draw('stock');assert.equal(d.querySelectorAll('.ship-stock').length,remove?2:1);
   if(remove){console.log('PASS D2.2 UI remove before and after payment, stock, offset, updated checklist and shipping');return;}
   console.log(arrive?'PASS D2.1 DOM + database: append during review, two proofs, all-item pack and ship':'PASS D2 DOM + database: rules, namesakes, add all missed, cross-car fees, billing, pack and ship');

@@ -22,7 +22,6 @@ function mount(){
    case 'progress.list':return {data:{is_owner:p.carId==='car1',events:[],arrivals:[],claims:[],next_stages:['ORDERED']}};
    case 'bills.list':return {data:bills.map(b=>({...b,is_owner:p.view==='owner'}))};
    case 'batch.list':return {data:[]};
-   case 'extension.count':return {data:{count:0}};
    case 'stock.list':return {data:[]};
    case 'parcel.pendingReceipt':return {data:{count:parcels.filter(s=>s.state==='SHIPPED'&&!s.received_at).length}};
    case 'parcel.list':return {data:parcels};
@@ -31,7 +30,7 @@ function mount(){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -150,7 +149,7 @@ test('D2.6 owner counts reviews per proof and parcels per action, filtering unch
   }
  });
  await w.draw('owner');await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1','0']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
  await click('[data-todo=review]');assert.equal(q('#bill-filter').value,'PENDING_REVIEW');
  assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
  await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
@@ -188,7 +187,7 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  await w.draw('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
  fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0','0']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0']);
 });
 test('D3.1 due alerts appear without reloading, do not resurface across roles or replace forms',async t=>{
  const {w,q,click}=mount();t.after(()=>w.close());
@@ -205,4 +204,35 @@ test('D3.1 due alerts appear without reloading, do not resurface across roles or
  delayed=null;await click('[data-role=member]');await click('[data-area=ship]');
  const form=q('#stock-filter');records=[{id:'n3',kind:'BILL_OVERDUE',payload:{bill_id:'bill1'}}];
  await w.refreshScheduled();assert(form);assert.equal(q('#stock-filter'),form);assert(q('.has-unread'));
+});
+
+test('D3.2 stock and shipping screens and finder no longer expose extensions',async t=>{
+ const {w,q,click,calls}=mount();t.after(()=>w.close());
+ for(const view of ['member','owner']){
+  await w.draw(view);assert(!q('[data-todo=extend]'));
+  await click('[data-area=ship]');assert(!q('[data-key=extensions]'));assert.doesNotMatch(q('#app').textContent,/延期|审批/);
+  await click('.find-button');assert.doesNotMatch(q('.finder').textContent,/延期审批|囤货延期|延期记录/);
+  q('.finder').close();
+ }
+ assert(!calls.some(x=>x.startsWith('extension.')));
+});
+test('D3.2 carrier hints work offline and handle ambiguous, multiple, and edited tracking numbers',t=>{
+ const {w,calls}=mount();t.after(()=>w.close());
+ const form=w.trackingForm({}),input=form.nodes.querySelector('#ship-tracking'),company=form.nodes.querySelector('#ship-carrier');
+ const type=value=>{input.value=value;input.dispatchEvent(new w.Event('input'))};
+ const prior=calls.length;
+ for(const [number,name] of [
+  ['运单号： ｓｆ 0000 0000 00000','顺丰速运'],['yt0000000000000','圆通速递'],['JT0000000000000','极兔速递'],
+  ['JDX000000000000','京东物流'],['DPK000000000000','德邦快递'],['EE000000000CN','中国邮政 EMS'],
+  ['ZTO000000000000','中通快递'],['YD000000000000','韵达快递'],['STO000000000000','申通快递']
+ ]){
+  type(number);assert.equal(company.value,name);assert.equal(form.validate(),'');
+ }
+ type('770000000000000');assert.equal(company.value,'');assert(form.validate());
+ form.nodes.querySelector('.carrier-options button').click();assert.equal(company.value,'申通快递');
+ const paste=new w.Event('paste',{cancelable:true});
+ Object.defineProperty(paste,'clipboardData',{value:{getData:()=> 'SF0000000000000\nYT0000000000000'}});
+ input.dispatchEvent(paste);assert(paste.defaultPrevented);assert.equal(input.value,'');assert(form.validate());
+ type('SF0000000000000 YT0000000000000');assert(form.validate());
+ assert.equal(calls.length,prior);
 });
