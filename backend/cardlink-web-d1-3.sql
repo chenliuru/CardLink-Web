@@ -58,6 +58,7 @@ begin
      order by array_position(stage_order,e.stage) desc,e.created_at desc,e.id desc limit 1;
     stage_rank:=coalesce(array_position(stage_order,current_stage),0);
     if stage_rank=0 then next_stages:=array['ORDERED'];
+    elsif current_stage='ORDERED' then next_stages:=array['IN_TRANSIT'];
     elsif current_stage='IN_TRANSIT' then next_stages:=array['PARTIAL_ARRIVED','ARRIVED'];
     elsif current_stage='PARTIAL_ARRIVED' then next_stages:=array['ARRIVED'];
     elsif current_stage='ARRIVED' then next_stages:=array[]::text[];
