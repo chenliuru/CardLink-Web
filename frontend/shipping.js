@@ -291,6 +291,12 @@ function shipStatus(s,view='owner'){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
  return {UNPAID:'待补邮',REJECTED:'补邮未通过',PENDING_REVIEW:'待核款',PAID:'待打包',NO_PAYMENT:'待打包'}[s.bill_status]||'请核对账单';
 }
+function parcelProgress(s,view){
+ const status=shipStatus(s,view);
+ if(s.state==='QUOTE'||(s.state==='OPEN'&&status!=='待打包'))return '补邮中';
+ if(view==='member'&&['待打包','已打包'].includes(status))return '待发货';
+ return status;
+}
 async function messageParcelPage(id,views,fee=false,receipt=false){
  for(const view of views){
   const s=(await shipRpc('parcel.list',{view})).find(row=>row.id===id);
@@ -535,12 +541,15 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
   if(data.length>1||initial!=='ALL'){
    const holder=el('div',{class:'parcel-list'});
    const search=input('ship-search','','search',{placeholder:'昵称、车次、小卡、发货单号或快递单号','aria-label':'搜索发货单'});
-   const filter=select('ship-filter',[['ALL','全部状态'],...Array.from(new Set([...(owner?['待打包','已打包','已完成']:['待收货','已完成']),...data.map(s=>shipStatus(s,view))]),x=>[x,owner&&x==='已打包'?'待发货（已打包）':x])],initial);
+   const stages=owner?['补邮中','待打包','已打包','已发货','已完成','已取消']:['补邮中','待发货','待收货','已完成','已取消'];
+   const present=new Set(data.map(s=>parcelProgress(s,view)));
+   const options=stages.filter(k=>present.has(k)||k===initial).map(k=>[k,k==='已打包'?'待发货':k]);
+   const filter=select('ship-filter',[['ALL','全部进度'],...options],initial);
    filter.setAttribute('aria-label','筛选发货单');
    const render=()=>{
     current=filter.value;
     const q=search.value.trim().toLowerCase();
-    const shown=data.filter(s=>(filter.value==='ALL'||filter.value===shipStatus(s,view))&&[s.id,s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
+    const shown=data.filter(s=>(filter.value==='ALL'||filter.value===parcelProgress(s,view))&&[s.id,shipStatus(s,view),parcelProgress(s,view),s.state==='PACKED'?'待发货':'',s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
     holder.replaceChildren(...shown.map(s=>orderRow((owner?s.user_name:s.owner_name)+' · '+s.items.length+' 张小卡',
      [s.id.slice(0,8),s.tracking||s.items[0]?.car_title,!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
      s.bill_id?cash(s.postage+s.material):'',shipStatus(s,view),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings,refresh),current==='待收货'&&shown.length===1)));
