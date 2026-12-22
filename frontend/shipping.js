@@ -297,7 +297,7 @@ async function messageParcelPage(id,views,fee=false,receipt=false){
   if(!s)continue;
   if(receipt&&(view!=='owner'||!s.received_at))throw Error('无法核实收货记录，请刷新消息后重试。');
   if(fee&&s.bill_id)return messageBillPage({kind:'SHIP_FEE',payload:{bill_id:s.bill_id}},view);
-  const settings=await shipRpc('rules.get');
+  const settings=view==='owner'&&s.state==='QUOTE'?await shipRpc('rules.get'):null;
   const refresh=()=>messageParcelPage(id,[view],fee,receipt);
   const card=parcelCard(s,view,settings,refresh);
   card.querySelector('.ship-manifest').open=true;
@@ -393,7 +393,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    await askDialog({title:'收件信息',message:'仅供本次发货使用。',summary:el('div',{},el('strong',{},record.recipient+' · '+record.phone),
     el('p',{},record.province+' '+record.address),record.memo?el('p',{},'备注：'+record.memo):null),confirmLabel:'关闭'});return;
   }
-  const form=shipFields(settings.regions,record,state!=='QUOTE');
+  const form=shipFields((settings||await shipRpc('rules.get')).regions,record,state!=='QUOTE');
   if(await askDialog({title:'修改收件信息',message:'仅修改这份发货单。出账后更换省份需取消重提，已打包的包裹将重新核对。',summary:form.nodes,validate:form.validate,confirmLabel:'保存修改'}))
    await save('edit',form.read(),'收件信息已更新。');
  };
@@ -491,7 +491,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
  const refresh=()=>shippingPage(view,current);
  setPageMode('app');
  const owner=view==='owner',storage=view==='stock';
- const [data,settings]=await Promise.all([storage?shipRpc('stock.list'):shipRpc('parcel.list',{view}),storage?null:shipRpc('rules.get')]);
+ const [data,settings]=await Promise.all([storage?shipRpc('stock.list'):shipRpc('parcel.list',{view}),owner?shipRpc('rules.get'):null]);
  route();setMainArea('ship',owner?'owner':'member');
  const nav=owner?null:sectionTabs([['stock','我的囤货'],['member','我的发货单']],view,shippingPage,'囤货与发货分类');
  const content=[];

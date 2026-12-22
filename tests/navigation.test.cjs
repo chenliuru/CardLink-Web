@@ -1,12 +1,18 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
 const read=name=>fs.readFileSync(__dirname+'/../frontend/'+name,'utf8');
-function mount(){
+function mount({clock=false}={}){
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
  const w=dom.window,d=w.document;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
  w.scrollTo=()=>{};
+ if(clock){
+  let now=0;
+  w.performance.now=()=>now;
+  Object.defineProperty(d,'visibilityState',{value:'visible',configurable:true});
+  w.setInterval=(fn,ms)=>{if(ms===60000)w.minute=async()=>{now+=ms;await fn()};};
+ }
  const cars=['星光限定','冬季特典','海边散步'].map((title,i)=>({title,id:'car'+i,artist:'测试团',is_owner:i===1,is_participant:i!==1,owner_name:i===1?'车主甲':'车主乙',followed_owner_ref:i!==1?'other':null,total_cents:6000,storage_days:30,seat_rule:'queue',members:[{name:'星',price_cents:3000},{name:'月',price_cents:3000}],sets:[{no:1,state:'open'}],set_count:1,claims:[],cutoff:'2099-10-10T10:00:00Z'}));
  const bills=['UNPAID','PENDING_REVIEW','REJECTED','PAID'].map((status,i)=>({status,id:'bill'+i,title:'卡款'+i,car_title:'星光限定',owner_uid:'same',owner_name:'车主乙',member_name:'车员A',kind:'CARD',active_cents:2000,original_cents:2000,due_at:'2099-12-21T10:00:00Z',events:[]}));
  const parcels=['OPEN','SHIPPED'].map((state,i)=>({id:'parcel'+i,state,owner_name:'海风',user_name:'星星',items:[{car_title:cars[i].title,car_id:cars[i].id,set_no:1,member_name:'星'}],tracking:i?'SF1234':null,charges:[],created_at:'2026-12-01T10:00:00Z',bill_status:'PAID',addable:i?[]:[{}]}));
@@ -30,7 +36,7 @@ function mount(){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -235,4 +241,53 @@ test('D3.2 carrier hints work offline and handle ambiguous, multiple, and edited
  input.dispatchEvent(paste);assert(paste.defaultPrevented);assert.equal(input.value,'');assert(form.validate());
  type('SF0000000000000 YT0000000000000');assert(form.validate());
  assert.equal(calls.length,prior);
+});
+test('D3.3 quiet foreground keeps authentication checks without business polling, then refreshes on use and return',async t=>{
+ const {w,d,calls,q,click}=mount({clock:true});t.after(()=>w.close());
+ let restores=0,expired=false;
+ w.mockAuth({restore:async()=>{restores++;return expired?null:{user:{id:'m'}};}});
+ await w.draw('member');await settle();calls.length=0;
+ for(let i=0;i<60;i++)await w.minute();
+ assert.equal(restores,60);assert.deepEqual(calls,[]);
+ d.dispatchEvent(new w.Event('pointerdown'));d.dispatchEvent(new w.Event('wheel'));
+ await w.minute();await settle();await w.minute();
+ assert.deepEqual(calls,['notifications.listRole']);
+ const visibility=value=>{Object.defineProperty(d,'visibilityState',{value,configurable:true});d.dispatchEvent(new w.Event('visibilitychange'));};
+ visibility('hidden');await w.minute();assert.equal(restores,62);
+ visibility('visible');await settle();visibility('visible');await settle();
+ assert.equal(calls.length,2);
+ await click('[data-area=mail]');assert.equal(calls.length,3);
+ expired=true;await w.minute();assert(q('#email'));assert(!q('.main-nav'));assert.equal(calls.length,3);
+});
+test('D3.3 reuses pictures across sections, refreshes on revision, TTL, change of account and failure',async t=>{
+ const {w,calls,click,q}=mount({clock:true});t.after(()=>w.close());
+ let revision=1,fail=false;
+ augment(w,{list:async(p,next)=>(await next()).map(c=>({...c,revision})),
+  detail:async(p,next)=>{
+   const car=await next();if(fail&&p.id==='car0')throw Error('offline');
+   return {...car,revision,face:'data:image/jpeg;base64,AA=='};
+  }});
+ const count=()=>calls.filter(x=>x==='detail').length;
+ await w.draw('member');await settle();assert.equal(count(),2);
+ await click('[data-key=owners]');await click('[data-key=joined]');assert.equal(count(),2);
+ await w.draw();await settle();assert.equal(count(),2);
+ revision++;await w.draw();await settle();assert.equal(count(),4);
+ for(let i=0;i<5;i++)await w.minute();
+ await w.draw();await settle();assert.equal(count(),6);
+ fail=true;await w.reloadRole('other');await settle();assert.equal(count(),8);
+ assert.match(q('[data-car-id=car0]').textContent,/失败/);
+ fail=false;await w.draw();await settle();assert.equal(count(),9);assert(q('[data-car-id=car0] img'));
+});
+test('D3.3 finder and table use current data, refresh still fetches detail, member shipments defer fee rules',async t=>{
+ const {w,calls,q,click,find}=mount({clock:true});t.after(()=>w.close());
+ await w.draw('member');await settle();calls.length=0;
+ await find('排表','排表');assert.deepEqual(calls,[]);
+ await click('.finder-item');assert.deepEqual(calls,['detail']);
+ await click('.table-switch button:last-child');assert.equal(q('.seat-table th').textContent,'成员');
+ await click('.table-switch button:first-child');assert.equal(q('.seat-table th').textContent,'套数');
+ assert.deepEqual(calls,['detail']);await click('.back-line [aria-label=刷新]');assert.deepEqual(calls,['detail','detail']);
+ await click('[data-area=ship]');await click('[data-key=member]');
+ await click('[data-area=mail]');await click('.message-open');
+ assert(!calls.includes('rules.get'));assert(q('.receive-parcel'));
+ await click('[data-area=ship]');await click('[data-role=owner]');assert(calls.includes('rules.get'));
 });
