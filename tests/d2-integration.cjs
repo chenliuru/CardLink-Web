@@ -44,6 +44,11 @@ async function main(current=false){
   await require('./d25.cjs')({db,rpc,id,user});
   await require('./d271.cjs')({db,rpc,id,user});
   await require('./d233.cjs')({db,rpc,id,user});
+  await db.exec('reset role');await db.exec(sql('d3-preview'));
+  assert.equal((await db.query("select to_regclass('cl_web_extensions') as t")).rows[0].t,null);
+  await db.exec(sql('d3'));await db.exec(sql('d3'));await db.exec('set role authenticated');
+  await require('./d3.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c,d,e});
+  await db.exec('reset role; select cl_web_d3_job();update cl_web_notifications set read_at=now();set role authenticated');
   await require('./d235.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   await require('./d232.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
   for(const [arrival,remove,custom] of [[arrive,false,true],[arrive,false,false],[null,true,false],[null,false,false]]){

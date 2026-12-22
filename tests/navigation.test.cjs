@@ -22,6 +22,7 @@ function mount(){
    case 'progress.list':return {data:{is_owner:p.carId==='car1',events:[],arrivals:[],claims:[],next_stages:['ORDERED']}};
    case 'bills.list':return {data:bills.map(b=>({...b,is_owner:p.view==='owner'}))};
    case 'batch.list':return {data:[]};
+   case 'extension.count':return {data:{count:0}};
    case 'stock.list':return {data:[]};
    case 'parcel.pendingReceipt':return {data:{count:parcels.filter(s=>s.state==='SHIPPED'&&!s.received_at).length}};
    case 'parcel.list':return {data:parcels};
@@ -149,7 +150,7 @@ test('D2.6 owner counts reviews per proof and parcels per action, filtering unch
   }
  });
  await w.draw('owner');await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1','0']);
  await click('[data-todo=review]');assert.equal(q('#bill-filter').value,'PENDING_REVIEW');
  assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
  await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
@@ -187,5 +188,5 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  await w.draw('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
  fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0','0']);
 });
