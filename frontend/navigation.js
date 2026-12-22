@@ -152,9 +152,6 @@ function openFinder(){
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['车次','待办事项','首页 工作台',()=>home(activeRole)],
   ['账单','待付款','待办 重新付款 补邮',()=>billsPage('member',null,'OPEN')],
-  ['囤货与发货','申请囤货延期','延长 保管 过期 选卡',()=>shippingPage('stock')],
-  ['囤货与发货','延期记录','撤回 延期申请 查看审批结果',()=>extensionsPage('member')],
-  ['车主管理','延期审批','囤货 延期申请 通过 驳回 延期记录',()=>extensionsPage('owner')],
   ['囤货与发货','即将到期','待办 3天 小卡 囤货',()=>shippingPage('stock','SOON')],
   ['囤货与发货','已到期','待办 逾期 小卡 囤货',()=>shippingPage('stock','EXPIRED')],
   ['账单','我的账单','付款 卡款 补邮 补款 上传截图 上传付款凭证 更换凭证 更换付款凭证 撤回凭证 撤回付款凭证 支付 驳回 账单详情 收款码',()=>billsPage('member')],
@@ -173,7 +170,7 @@ function openFinder(){
   ['车主管理','待核款','待办 付款凭证',()=>billsPage('owner',null,'PENDING_REVIEW')],
   ['车主管理','待打包','待办 包裹',()=>shippingPage('owner','待打包')],
   ['车主管理','待发货','待办 已打包 包裹',()=>shippingPage('owner','已打包')],
-  ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 地址 补邮核款',()=>shippingPage('owner')],
+  ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 快递公司 自动识别 更正物流 地址 补邮核款',()=>shippingPage('owner')],
   ['车主管理','设置收款信息','收款码 收款方式',paymentSettingsPage],
   ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
  ].filter(([group])=>group==='车次'||group==='消息'||(owner?group==='车主管理':group!=='车主管理'));
