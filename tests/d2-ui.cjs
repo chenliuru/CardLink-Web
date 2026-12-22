@@ -1,0 +1,55 @@
+'use strict';
+// Exercise the actual D2 scripts and dialogs with the same PostgreSQL functions used by the integration suite.
+const assert=require('node:assert/strict'),{JSDOM}=require('jsdom'),fs=require('node:fs');
+module.exports=async function d2UI(user,rpc){
+ const read=file=>fs.readFileSync(__dirname+'/../frontend/'+file,'utf8');
+ const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
+ const w=dom.window,d=w.document;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false};
+ w.scrollTo=()=>{};
+ w.HTMLCanvasElement.prototype.getContext=()=>({fillRect(){},fillText(){}});
+ w.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/jpeg;base64,'+Buffer.from('ffd8ffe000104a46494600ffd9','hex').toString('base64');
+ w.stub={rpc:async(name,{p_action,p})=>{
+  if(p_action==='detail')return {data:{}};
+  try{return {data:await rpc(p_action,p,name)}}catch(e){return {error:{message:e.message}}}
+ }};
+ const q=s=>d.querySelector(s);
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
+ async function until(fn){for(let i=0;i<300;i++){if(fn())return;await tick()}throw Error('DOM timeout: '+d.body.textContent.slice(-400))}
+ async function click(name){
+  const area=q('dialog')||d.body;
+  const b=[...area.querySelectorAll('button')].find(b=>b.textContent===name);
+  assert(b&&!b.disabled,'Missing '+name+' '+area.textContent.slice(-320));b.click();
+  await until(()=>!!q('dialog')||!w.busy());
+ }
+ try{
+  w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','app.js'].map(read).join('\n')+'\ndb=window.stub;window.draw=shippingPage;window.busy=()=>working;');
+  await user('o');await w.draw('owner');await click('设置规则');
+  q('#ship-base').value='6';q('#ship-remote').value='12';q('#ship-unit').value='0.50';q('#ship-mode').value='card';
+  q('.ship-zones input[value="新疆"]').click();await click('保存规则');await until(()=>!w.busy());
+  assert(d.body.textContent.includes('¥0.50 / 张'));
+  await user('m');await w.draw('stock');const groups=d.querySelectorAll('.ship-group');assert.equal(groups.length,2);
+  const group=[...groups].find(g=>g.querySelectorAll('.ship-stock').length===3);
+  assert.equal(group.querySelectorAll('.ship-car').length,2);
+  group.querySelector('.ship-stock input').click();await click('申请发货 · 已选 1 张');
+  assert.match(q('.ship-left').textContent,/还有 2 张/);
+  q('#ship-add-all').click();q('#ship-region').value='新疆';q('#ship-region').dispatchEvent(new w.Event('change'));
+  assert.match(q('.ship-cost').textContent,/¥13.50/);
+  assert(q('#ship-recipient').readOnly&&q('#ship-phone').readOnly);assert.equal(q('#ship-address').value,'模拟街道一号');
+  await click('提交发货申请');await until(()=>!w.busy());
+  assert.match(d.body.textContent,/待补邮/);await click('去补邮');await until(()=>!w.busy());
+  assert.doesNotMatch(d.body.textContent,/查看车主收款信息|加入合并付款|上传付款凭证/);
+  await click('模拟补邮');await click('提交模拟凭证');await until(()=>!w.busy());
+  await user('o');await w.draw('owner');await click('补邮核款');await click('核款通过');await click('确认通过');await until(()=>!w.busy());
+  await click('‹ 返回发货单');await click('核对并打包');
+  assert.equal(d.querySelectorAll('dialog .ship-stock input').length,3);
+  for(const x of d.querySelectorAll('dialog .ship-stock input'))x.click();
+  await click('已核对并打包');await until(()=>!w.busy());
+  await click('登记发货');q('#ship-carrier').value='测试快递';q('#ship-tracking').value='DEMO1000';
+  await click('确认发货');await until(()=>!w.busy());
+  await user('m');await w.draw('member');assert.match(d.body.textContent,/DEMO1000/);
+  await w.draw('stock');assert.equal(d.querySelectorAll('.ship-stock').length,1);
+  console.log('PASS D2 DOM + database: rules, namesakes, add all missed, cross-car fees, billing, pack and ship');
+ }finally{w.close();}
+};

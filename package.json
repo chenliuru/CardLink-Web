@@ -3,9 +3,9 @@
     "@electric-sql/pglite": "^0.3.14",
     "jsdom": "^26.1.0"
   },
-  "name": "cardlink-d141-checks",
+  "name": "cardlink-d2-checks",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.cjs && node tests/d141-integration.cjs && node tests/d141-ui.cjs"
+    "test": "node --test tests/*.test.cjs && node tests/d141-integration.cjs && node tests/d141-ui.cjs && node tests/d2-integration.cjs"
   }
 }

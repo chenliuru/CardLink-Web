@@ -193,3 +193,39 @@ footer{max-width:680px;color:#8a8498;margin-top:30px}
 .d1-order-proof .bill-proof-image{max-height:30vh}
 .d1-timeline-item .quiet{grid-column:1/-1;justify-self:start;background:#eeeaf8}
 .d1-timeline-item p,.d1-arrival-row small{overflow-wrap:anywhere}
+/* D2 storage and shipping */
+.ship-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;background:#eae6f3;border-radius:15px;margin:16px 0}
+.ship-tabs button{color:#58516c;background:none;font-weight:600;min-height:43px;padding:8px 2px}
+.ship-tabs button[aria-current]{background:white;color:#594594;box-shadow:0 2px 7px #33245312}
+.ship-group,.ship-parcel,.ship-address,.ship-cost,.ship-lines,.ship-zones{overflow-wrap:anywhere}
+.ship-intro{margin:12px 2px}
+.ship-car{border-top:1px solid var(--line);padding:10px 0}
+.ship-source{display:flex;align-items:center;gap:10px;margin:2px 0 8px}
+.ship-source .car-thumb{width:46px;height:46px;min-width:46px;flex:0 0 46px;border-radius:9px}
+.ship-source strong{flex:1;min-width:0}
+.ship-source .quiet{padding:4px 8px;flex:none}
+.ship-check,.ship-zones label{display:flex;align-items:center;gap:10px;min-height:42px;margin:0;cursor:pointer}
+.ship-check input,.ship-zones input{flex:0 0 19px;width:19px;height:19px;accent-color:var(--accent);margin:0}
+.ship-check small,.ship-cost small{display:block;color:#6a627b;font-weight:400;font-size:12px}
+.ship-check .ship-urgent{color:#9c3e29}
+.ship-stock{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;margin:7px 0;line-height:1.55}
+.ship-stock>span:first-of-type{flex:1;min-width:0}
+.ship-stock:has(input:checked){background:#f5f2ff;border-color:#9c8dcb}
+.ship-group .primary{margin-top:2px}
+.ship-left,.ship-cost{margin-top:12px;padding:12px;border-radius:12px;background:#fff}
+.ship-left{background:#fff6e7;color:#824514}
+.ship-lines{padding-left:20px;line-height:1.75;font-size:14px;margin:6px 0}
+.ship-price,.ship-manifest{font-size:14px;margin:10px 0}
+.ship-manifest{background:var(--soft);border-radius:12px;padding:10px 12px}
+.ship-manifest summary,.ship-zones summary{cursor:pointer;font-weight:600;color:#56468b;padding:4px 0}
+.ship-parcel .ship-cost{background:#f3efff}
+.ship-cost .car-line{margin-top:7px}
+.ship-cost .car-line strong{font-size:18px}
+.ship-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.ship-actions button{margin-top:0}
+.ship-actions .quiet{padding:7px 11px}
+.ship-zones{margin:14px 0;background:white;padding:10px;border-radius:12px;font-size:14px}
+.ship-zones>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:0 6px}
+.ship-zones label{font-weight:400;gap:5px}
+.ship-address textarea{min-height:62px}
+@media(max-width:390px){.app-screen .panel>.car-line:first-child:has(+.ship-tabs){padding:10px 5px;gap:4px}.app-screen .panel>.car-line:first-child:has(+.ship-tabs) h1{font-size:18px}.ship-actions button.quiet{padding:6px}.ship-group .car-line h2{max-width:58%}}
