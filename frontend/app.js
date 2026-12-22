@@ -107,9 +107,52 @@ function partitionCars(cars){
  }
  return {mine,participated,invited,owners:[...owners.values()]};
 }
+const notificationNames={PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
+async function unreadMessages(){
+ const rows=await c24Rpc('notifications.list',{limit:5,unreadOnly:true});
+ return rows.filter(n=>!n.read_at);
+}
+function homeMessages(messages){
+ if(!messages.length)return null;
+ const box=el('section',{class:'share-area home-messages','aria-label':'消息'});
+ // Several rows can be read quickly. Refill only after the last write finishes.
+ const pending=new Set();
+ let current=messages,revision=0;
+ async function markRead(n){
+  if(pending.has(n.id))return;
+  pending.add(n.id);revision++;render();
+  try{
+   await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});
+   current=current.filter(row=>row.id!==n.id);
+  }catch(error){
+   if(box.isConnected)tell(error.message||'标记已读失败，请重试。');
+  }
+  pending.delete(n.id);
+  if(!box.isConnected)return;
+  render();
+  if(pending.size)return;
+  const version=revision;
+  try{
+   const next=await unreadMessages();
+   if(box.isConnected&&revision===version){current=next;render();}
+  }catch{
+   if(box.isConnected&&revision===version)tell('其他未读消息暂时无法加载，请刷新。');
+  }
+ }
+ function render(){
+  const rows=current.filter(n=>!pending.has(n.id));
+  box.hidden=!rows.length;
+  box.setAttribute('aria-busy',String(pending.size>0));
+  box.replaceChildren(el('h2',{},'消息'),...rows.map(n=>
+   el('div',{class:'status'},el('span',{},notificationNames[n.kind]||n.kind),
+    el('small',{},formatTime(n.created_at)),el('button',{type:'button',class:'quiet',onClick:()=>markRead(n)},'标记已读'))));
+ }
+ render();
+ return box;
+}
 async function home(){
  setPageMode('app');
- route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await c24Rpc('notifications.list',{limit:5});}catch{}
+ route();const cars=await b2Rpc('list'),groups=partitionCars(cars);let notifications=[];try{notifications=await unreadMessages();}catch{}
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
   return el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
@@ -117,7 +160,7 @@ async function home(){
  const participatedOwners=new Map();
  groups.participated.forEach(car=>{const key=car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
  const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
- const notificationBox=notifications.length?el('div',{class:'share-area'},el('h2',{},'消息'),...notifications.map(n=>el('div',{class:'status'},el('span',{},({PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'}[n.kind]||n.kind)),el('small',{},formatTime(n.created_at)),n.read_at?null:button('标记已读',async()=>{await c24Rpc('notifications.read',{notificationId:n.id,commandId:crypto.randomUUID()});await home();},'quiet')))):null;
+ const notificationBox=homeMessages(notifications);
  panel(el('div',{class:'car-line'},el('h1',{},'我的车次'),button('刷新',home,'quiet')),el('p',{},'你好，'+me.nickname+'。'),notificationBox,button('＋ 创建车次',()=>createForm(),'primary'),el('div',{class:'bill-home-nav'},button('我的囤货',()=>shippingPage('stock')),button('我的发货单',()=>shippingPage('member')),button('我的账单',()=>billsPage('member')),groups.mine.length?button('车主发货',()=>shippingPage('owner')):null,button('核款工作台',()=>billsPage('owner')),groups.mine.length?button('设置收款信息',paymentSettingsPage,'quiet'):null),
  el('h2',{},'我创建的'),groups.mine.map(groupCard),groups.mine.length?null:el('p',{class:'empty'},'还没有创建车次。'),
  el('h2',{},'我参与的'),participatedGroups,groups.participated.length?null:el('p',{class:'empty'},'成功认领的车次会显示在这里。'),
