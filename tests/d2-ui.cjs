@@ -1,7 +1,7 @@
 'use strict';
 // Exercise the actual D2 scripts and dialogs with the same PostgreSQL functions used by the integration suite.
 const assert=require('node:assert/strict'),{JSDOM}=require('jsdom'),fs=require('node:fs');
-module.exports=async function d2UI(user,rpc){
+module.exports=async function d2UI(user,rpc,arrive){
  const read=file=>fs.readFileSync(__dirname+'/../frontend/'+file,'utf8');
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
  const w=dom.window,d=w.document;
@@ -41,15 +41,31 @@ module.exports=async function d2UI(user,rpc){
   assert.match(d.body.textContent,/待补邮/);await click('去补邮');await until(()=>!w.busy());
   assert.doesNotMatch(d.body.textContent,/查看车主收款信息|加入合并付款|上传付款凭证/);
   await click('模拟补邮');await click('提交模拟凭证');await until(()=>!w.busy());
-  await user('o');await w.draw('owner');await click('补邮核款');await click('核款通过');await click('确认通过');await until(()=>!w.busy());
+  if(arrive){
+   await arrive();await w.draw('member');await click('追加小卡');
+   await click('确认追加');assert.match(q('.action-error').textContent,/至少/);
+   q('dialog .ship-stock input').click();
+   assert.match(q('.ship-reprice').textContent,/¥13.50 → ¥14.00/);
+   await click('确认追加');await until(()=>!w.busy());
+   assert.match(q('.ship-charges').textContent,/差额单 1 · ¥0.50/);
+   assert.equal(q('.ship-offer'),null);
+   await click('补差额');await click('模拟补邮');await click('提交模拟凭证');await until(()=>!w.busy());
+  }
+  await user('o');await w.draw('owner');
+  if(arrive){
+   assert.equal(q('.ship-offer'),null);
+   await click('补邮核款');await click('核款通过');await click('确认通过');await until(()=>!w.busy());
+   await click('‹ 返回发货单');assert.doesNotMatch(d.body.textContent,/核对并打包/);
+  }
+  await click('补邮核款');await click('核款通过');await click('确认通过');await until(()=>!w.busy());
   await click('‹ 返回发货单');await click('核对并打包');
-  assert.equal(d.querySelectorAll('dialog .ship-stock input').length,3);
+  assert.equal(d.querySelectorAll('dialog .ship-stock input').length,arrive?4:3);
   for(const x of d.querySelectorAll('dialog .ship-stock input'))x.click();
   await click('已核对并打包');await until(()=>!w.busy());
   await click('登记发货');q('#ship-carrier').value='测试快递';q('#ship-tracking').value='DEMO1000';
   await click('确认发货');await until(()=>!w.busy());
   await user('m');await w.draw('member');assert.match(d.body.textContent,/DEMO1000/);
   await w.draw('stock');assert.equal(d.querySelectorAll('.ship-stock').length,1);
-  console.log('PASS D2 DOM + database: rules, namesakes, add all missed, cross-car fees, billing, pack and ship');
+  console.log(arrive?'PASS D2.1 DOM + database: append during review, two proofs, all-item pack and ship':'PASS D2 DOM + database: rules, namesakes, add all missed, cross-car fees, billing, pack and ship');
  }finally{w.close();}
 };

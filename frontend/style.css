@@ -229,3 +229,11 @@ footer{max-width:680px;color:#8a8498;margin-top:30px}
 .ship-zones label{font-weight:400;gap:5px}
 .ship-address textarea{min-height:62px}
 @media(max-width:390px){.app-screen .panel>.car-line:first-child:has(+.ship-tabs){padding:10px 5px;gap:4px}.app-screen .panel>.car-line:first-child:has(+.ship-tabs) h1{font-size:18px}.ship-actions button.quiet{padding:6px}.ship-group .car-line h2{max-width:58%}}
+
+.ship-offer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0;padding:10px 12px;border-radius:12px;background:#f0ebff;color:#51358b;font-size:14px}
+.ship-offer button.quiet{background:#fff;flex-shrink:0;margin:0;padding:8px 11px;color:inherit;font-weight:600}
+.ship-added{display:inline-block;margin-left:6px;padding:0 6px;background:#e7e0ff;color:#53338c;border-radius:6px;font-size:12px}
+.ship-charge{font-size:14px;border-top:1px solid var(--line);padding:8px 0}
+.ship-charge small{display:block;color:#665b7c}
+.ship-charge button{width:auto;margin:0;padding:7px 12px}
+.ship-reprice{background:#f5f2ff;line-height:1.65}

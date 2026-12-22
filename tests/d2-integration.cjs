@@ -23,7 +23,7 @@ async function main(){
  insert into cl_beta_allowed select uid from cl_profiles;
  insert into cl_web_cars values ('${c1}','o','车次一','latest',30),('${c2}','o','车次二','separate',30),('${c3}','p','车次三','separate',30);
  insert into cl_web_claims values ('${k1}','${c1}','m',1,'ACTIVE','["A","B","未到货"]'),('${k2}','${c2}','m',1,'ACTIVE','["C"]'),('${k3}','${c3}','m',1,'ACTIVE','["D"]'),('${k4}','${c1}','n',2,'ACTIVE','["E"]');`);
- for(const name of ['c1','c2','c2-4','d1','d1-fix','d1-2','d1-3','d1-4-2','d2','d2'])await db.exec(sql(name));
+ for(const name of ['c1','c2','c2-4','d1','d1-fix','d1-2','d1-3','d1-4-2','d2','d2','d2-1','d2-1'])await db.exec(sql(name));
  await db.exec(`insert into cl_web_arrivals(id,car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at) values
  ('${a}','${c1}','${k1}','o','m','A','2025-01-05','2025-02-04'),
  ('${b}','${c1}','${k1}','o','m','B','2025-01-01','2025-02-04'),
@@ -31,6 +31,13 @@ async function main(){
  ('${d}','${c3}','${k3}','p','m','D','2025-01-03','2025-02-02'),
  ('${e}','${c1}','${k4}','o','n','E','2025-01-02','2025-02-04');
  set role authenticated`);
+ await db.exec('begin');
+ const arrive=async()=>{const f=id();await db.exec(`reset role;
+ insert into cl_web_arrivals(id,car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
+ values ('${f}','${c1}','${k1}','o','m','未到货',now()+interval '1 second',now()+interval '30 days');set role authenticated`);return f;};
+ await require('./d2-ui.cjs')(user,rpc,arrive);
+ await db.exec('rollback');
+ await require('./d21.cjs')({user,rpc,db,id,arrive,rates,recipient,a,b,c,d,e});
  await db.exec('begin');
  await require('./d2-ui.cjs')(user,rpc);
  await db.exec('rollback');

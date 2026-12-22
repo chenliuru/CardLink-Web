@@ -11,7 +11,7 @@ async function c24Rpc(action,p={}){
  return r.data;
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
-const billEventNames={POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
+const billEventNames={POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
 const billActive=b=>['UNPAID','REJECTED','PENDING_REVIEW','PAID'].includes(b.status);
 const billTotals=bills=>({
