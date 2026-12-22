@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "jsdom": "^26.1.0"
+  },
+  "name": "cardlink-d2-checks",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/release.cjs test",
+    "sync": "node scripts/release.cjs sync",
+    "release:package": "node scripts/release.cjs pack"
+  }
+}

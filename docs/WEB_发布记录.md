@@ -1,0 +1,38 @@
+# CardLink Web 版本和提交
+
+当前网页为 D2.7.1，腾讯云静态托管版本为 `cardlink-web-c24-027`，路径为 `/web-c2/`。本次补录只同步源代码，不会重新部署腾讯云。
+
+早期开发分支的完整提交链已保留。下表从 B1、B2、C1 和 C2 开发分支的原有提交开始。之后的 19 个提交按 2026-12-22 的发布包和补发包还原，Git 提交时间为补录时间。D1.4.1 的发布包另含原分支没有的修订，D2.7.1-release 只补充历史提醒迁移及测试。各版源码、测试和增量脚本随对应提交保存。此后再统一修订旧测试、同步工具和交接说明。
+
+| 版本 | 内容 | GitHub 提交 |
+| --- | --- | --- |
+| B1 | 网页身份和建车 | [`6d638541`](https://github.com/chenliuru/CardLink-Web/commit/6d638541d5de0867b8f54c2d83acccba2f82b248) |
+| B2 | 认领与排位 | [`7ff2b1ea`](https://github.com/chenliuru/CardLink-Web/commit/7ff2b1ea3be30cc2933311ab31bd6319657bb3a9) |
+| C1 | 锁车与账单 | [`fa3a8872`](https://github.com/chenliuru/CardLink-Web/commit/fa3a8872496fa5ebebd026e1ccfca6dbf943ea6b) |
+| C2 至 D1.4.1 | 付款凭证及履约开发基线 | [`19a3c6c8`](https://github.com/chenliuru/CardLink-Web/commit/19a3c6c84681b90dfd22f84af15705c0608ca8d5) |
+| D1.4.1 | 补齐采购凭证、进度与登录恢复 | [`ff8974cb`](https://github.com/chenliuru/CardLink-Web/commit/ff8974cb2da8606c330db3bbe68a6768f5028998) |
+| D1.4.2 | 撤回全部到货时恢复逐张登记 | [`f8b180af`](https://github.com/chenliuru/CardLink-Web/commit/f8b180af7f47a638ff276a6b826841e21c094e4f) |
+| D1.4.3 | 隐藏撤回进度 | [`b84362ad`](https://github.com/chenliuru/CardLink-Web/commit/b84362adb3ff51818e91d1b1e94bb1ef21483261) |
+| D2 | 囤货与跨车次合邮 | [`9a91d2b4`](https://github.com/chenliuru/CardLink-Web/commit/9a91d2b4c68c1fd835e7d551bcec7545602b1fb8) |
+| D2.1 | 打包前追加与补差 | [`8dbc4a0e`](https://github.com/chenliuru/CardLink-Web/commit/8dbc4a0e5a7ab084a396bc4422bc11135e41e083) |
+| D2.1.1 | 支持追加此前漏选的小卡 | [`1d4dc829`](https://github.com/chenliuru/CardLink-Web/commit/1d4dc829baffde69089601a3ee24b8924d7de28f) |
+| D2.2 | 移除小卡、恢复囤货与计费 | [`c9979ce9`](https://github.com/chenliuru/CardLink-Web/commit/c9979ce9a54cd3ef174f1402d9c96becada16091) |
+| D2.3 | 自选包材与模拟付款 | [`ad8adfca`](https://github.com/chenliuru/CardLink-Web/commit/ad8adfca681b887b1d879bf20aadc0a29fae2b85) |
+| D2.3.1 | 上传付款凭证 | [`d024958c`](https://github.com/chenliuru/CardLink-Web/commit/d024958ce252c8ec1c4ca15f73f28af2882d4422) |
+| D2.3.2 | 待核款凭证撤回与更换 | [`67453b16`](https://github.com/chenliuru/CardLink-Web/commit/67453b169b8f05de0bf63d29ea41868172b51a3a) |
+| D2.3.3 | 只显示未读消息 | [`1bcf389e`](https://github.com/chenliuru/CardLink-Web/commit/1bcf389eee35684cb068cbc5289b84fd58c4f304) |
+| D2.3.4 | 全部已读 | [`11b474a5`](https://github.com/chenliuru/CardLink-Web/commit/11b474a516389adaffd710a7ac44629b19c55267) |
+| D2.3.5 | 消息直达单据 | [`243d5d94`](https://github.com/chenliuru/CardLink-Web/commit/243d5d94c0c752101e9ed95c3f8e45e7f0840cc7) |
+| D2.4 | 重排导航与搜索 | [`b4c8cec1`](https://github.com/chenliuru/CardLink-Web/commit/b4c8cec1e53565a5176f5552995ad5a52866e96a) |
+| D2.5 | 双身份工作区与消息隔离 | [`d16af281`](https://github.com/chenliuru/CardLink-Web/commit/d16af2812e8604fed1ed4099ac709c59905ba28a) |
+| D2.6 | 首页待办和本人参与的自建车次 | [`636d1415`](https://github.com/chenliuru/CardLink-Web/commit/636d141546a2f7f8d7d19f49f3c00d3de5a57156) |
+| D2.7 | 确认收货、完成记录 | [`516d7c68`](https://github.com/chenliuru/CardLink-Web/commit/516d7c68f472e5c2dc78c985f7333266576a1acb) |
+| D2.7.1 | 车主收货提醒与单据跳转 | [`fdc76d03`](https://github.com/chenliuru/CardLink-Web/commit/fdc76d0354631249c6a2a21776a4c792e1da956a) |
+| D2.7.1-release | 单笔历史提醒补发和回归测试 | [`6b254fed`](https://github.com/chenliuru/CardLink-Web/commit/6b254fedb130072595c0de195c0d490e0b9b36ae) |
+
+## 发布核验
+
+- D2.7.1 线上包含确认收货、车主提醒、已完成发货单跳转与按身份已读。单笔历史补发已经执行并核对，普通升级不需要重复执行。
+- 还原时不提交数据库导出、真实账号、订单明细、截图、服务端密钥或构建包。保留原分支的历史文档，并移除新版本开发记录中的具体账号和金额。
+- 本次合并在 Node.js 24 运行完整测试。隔离测试包括旧版流程、PGlite、jsdom、身份隔离、重复请求与历史补发。手机双账号端到端验收仍待完成。
+- 后续按 [开发约定](../AGENTS.md) 同步并核对远端提交。新增版本应补充业务变更、测试范围、所需的数据库迁移及部署记录。

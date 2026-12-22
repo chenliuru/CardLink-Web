@@ -1,0 +1,96 @@
+'use strict';
+const assert=require('node:assert/strict');
+module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
+ const call=(op,p)=>rpc(op,p,'cl_web_c2'),batch=(op,p)=>rpc('batch.'+op,p,'cl_web_c24');
+ const get=async bid=>(await call('bills.list',{view:'member'})).find(b=>b.id===bid);
+ const pic=n=>'data:image/jpeg;base64,'+Buffer.from('ffd8ffe000104a46494600'+n+'ffd9','hex').toString('base64');
+ const image=pic('01'),newImage=pic('02');
+ async function reject(fn,pattern){
+  await db.exec('savepoint t');
+  try{await assert.rejects(fn(),pattern)}finally{await db.exec('rollback to t;release t')}
+ }
+ await db.exec('begin;reset role');
+ const [card,extra,third,fourth]=[id(),id(),id(),id()];
+ for(const [bid,car,kind,n] of [[card,c1,'CARD',500],[extra,c2,'EXTRA',300],[third,c2,'CARD',200],[fourth,c1,'EXTRA',400]])
+  await db.query("insert into cl_web_bills(id,car_id,owner_uid,user_uid,kind,title,original_cents,active_cents,status,due_at) values($1,$2,'o','m',$3,'模拟账单',$4,$4,'UNPAID',now()+interval '1 day')",[bid,car,kind,n]);
+ await db.exec('set role authenticated');await user('m');
+ await reject(()=>db.query("select public.cl_web_d232_change('proof.withdraw','{}')"),/permission/);
+ const base={billId:card,expectedCents:500};
+ const {proof_id:proofId}=await call('proof.submit',{...base,image});
+ const ref={...base,proofId},swap={...ref,commandId:id(),image:newImage};
+ for(const actor of ['o','n']){
+  await user(actor);await reject(()=>call('proof.withdraw',ref),/仅提交/);await reject(()=>call('proof.replace',swap),/仅提交/);
+ }
+ await user('m');
+ await reject(()=>call('proof.replace',{...ref,image:'bad'}),/图片/);
+ await reject(()=>call('proof.withdraw',{...ref,expectedCents:1}),/金额/);
+ assert.equal((await call('proof.get',{proofId})).image,image);
+ const swapped=await call('proof.replace',swap);
+ assert.deepEqual(await call('proof.replace',swap),swapped);
+ await reject(()=>call('proof.withdraw',ref),/变更/);
+ await user('o');
+ await reject(()=>call('proof.get',{proofId}),/无权/);
+ await reject(()=>call('proof.review',{...ref,decision:'APPROVED'}),/已处理/);
+ assert.equal((await call('proof.get',{proofId:swapped.replacement_id})).image,newImage);
+ await user('m');
+ const withdraw={...ref,proofId:swapped.replacement_id,commandId:id()};
+ assert.deepEqual(await call('proof.withdraw',withdraw),await call('proof.withdraw',withdraw));
+ const opened=await get(card);assert.equal(opened.status,'UNPAID');assert.equal(opened.proofs.length,0);
+ assert(opened.events.some(x=>x.type==='PROOF_WITHDRAWN'));
+ console.log('PASS D2.3.2 card: identity, stale proof, private retired image, failed swap rollback and retry');
+ const submit=async(billIds,submittedCents)=>(await batch('submit',{billIds,image,submittedCents})).batch_id;
+ const one=await submit([card,extra],800),two=await submit([third,fourth],600);
+ let merged=(await get(extra)).pending_batch;
+ assert.equal(merged.id,one);assert.equal(merged.bills.length,2);
+ const whole={batch:merged,billId:extra};
+ await reject(()=>call('proof.withdraw',{...whole,billId:third}),/不匹配/);
+ await reject(()=>call('proof.withdraw',{...whole,batch:{...merged,submitted_cents:123}}),/变化/);
+ await user('n');await reject(()=>call('proof.withdraw',whole),/无权/);
+ await user('m');const changed=await call('proof.replace',{...whole,image:newImage});
+ assert.equal(changed.count,2);assert.equal((await get(card)).pending_batch.id,changed.replacement_id);
+ await user('o');
+ await reject(()=>batch('review',{batchId:one,decision:'APPROVED'}),/已处理/);
+ await reject(()=>batch('get',{batchId:one}),/无权/);
+ assert.equal((await batch('get',{batchId:changed.replacement_id})).image,newImage);
+ assert.equal((await batch('list',{})).length,2);
+ await batch('review',{batchId:two,decision:'APPROVED'});
+ await user('m');
+ assert.equal((await get(third)).status,'PAID');
+ assert.equal((await get(card)).status,'PENDING_REVIEW');
+ merged=(await get(extra)).pending_batch;
+ await call('proof.withdraw',{batch:merged,billId:card});
+ for(const bid of [card,extra]){assert.equal((await get(bid)).status,'UNPAID');assert.equal((await get(bid)).pending_batch,null);}
+ const again=await submit([card,extra],800),last=(await get(extra)).pending_batch;
+ await user('o');await batch('review',{batchId:again,decision:'APPROVED'});
+ await user('m');await reject(()=>call('proof.withdraw',{batch:last,billId:extra}),/已处理/);
+ console.log('PASS D2.3.2 batch: whole-batch swap, independent totals, stale review, withdrawal and resubmission');
+ await user('o');await rpc('rules.save',rates);await user('m');
+ const parcel=await rpc('parcel.create',{...recipient,ids:[a,b],stockIds:[a,b,c],ruleRevision:1,expectedCents:1300,payCents:1300,image});
+ const parcels=async()=>(await rpc('parcel.list',{view:'member'}))[0];
+ let s=await parcels();
+ await rpc('parcel.remove',{id:s.id,revision:s.revision,charges:s.charges,ids:[b],expectedCents:1250});
+ s=await parcels();assert.equal(s.charges[0].credit,50);
+ const post={billId:parcel.bill_id,expectedCents:1250,proofId:(await get(parcel.bill_id)).proofs[0].id};
+ const replaced=await call('proof.replace',{...post,image:newImage});
+ assert.deepEqual(await parcels(),s);assert.equal((await get(parcel.bill_id)).proofs[0].submitted_cents,1300);
+ await call('proof.withdraw',{...post,proofId:replaced.replacement_id});
+ const remaining=await parcels();assert.equal(remaining.id,s.id);assert.equal(remaining.charges[0].credit,undefined);
+ assert.equal(remaining.bill_status,'UNPAID');assert.equal(remaining.items.length,1);
+ const final={billId:parcel.bill_id,expectedCents:1250};
+ const res=await call('proof.submit',{...final,image});
+ await user('o');await call('proof.review',{...final,decision:'APPROVED',proofId:res.proof_id});
+ await user('m');
+ for(const op of ['proof.withdraw','proof.replace'])await reject(()=>call(op,{...final,proofId:res.proof_id,image}),/已处理/);
+ assert.equal((await parcels()).bill_status,'PAID');
+ console.log('PASS D2.3.2 shipping: original credit and amount retained on swap, cleared on withdrawal, pack list intact, approved proof locked');
+ const current=await parcels();
+ const extraBill=await rpc('parcel.append',{id:s.id,revision:current.revision,charges:current.charges,ids:[b],expectedCents:1300,payCents:50,image});
+ const extended=await parcels();
+ await rpc('parcel.remove',{id:s.id,revision:extended.revision,charges:extended.charges,ids:[b],expectedCents:1250});
+ const zero=await get(extraBill.bill_id);
+ assert.equal(zero.active_cents,0);assert.equal(zero.status,'PENDING_REVIEW');
+ await call('proof.withdraw',{billId:zero.id,proofId:zero.proofs[0].id,expectedCents:0});
+ assert.equal((await get(zero.id)).status,'NO_PAYMENT');assert.equal((await parcels()).bill_status,'PAID');
+ console.log('PASS D2.3.2 zeroed supplement remains free after withdrawal, paid base unchanged');
+ await db.exec('rollback');
+};
