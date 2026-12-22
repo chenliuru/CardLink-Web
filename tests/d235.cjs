@@ -77,9 +77,9 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   await seed('m','SHIP_FEE',{parcel_id:s.id});
   await visit('SHIP_FEE','合邮补邮单');assert.equal(d.querySelectorAll('.bill-card').length,1);
   await click([...d.querySelectorAll('button')].find(b=>b.textContent==='查看发货单'));
-  assert.equal(one('.panel h1').textContent,'发货单详情');assert(body().includes(s.id.slice(0,8)));
+  assert.equal(one('.panel h1').textContent,'发货单详情');assert.equal(one('.ship-parcel .record-number small').textContent,s.id);
   await user('o');await visit('SHIP_REQUEST','发货单详情');
-  assert(one('.ship-manifest').open);assert(body().includes(s.id.slice(0,8)));assert.match(body(),/补邮核款/);
+  assert(one('.ship-manifest').open);assert.equal(one('.ship-parcel .record-number small').textContent,s.id);assert.match(body(),/补邮核款/);
   await visit('SHIP_EDIT','发货单详情');assert.match(body(),/车员 · 车员一/);
   const updated=(await rpc('parcel.list',{view:'owner'}))[0];
   await rpc('parcel.edit',{...recipient,id:s.id,revision:updated.revision,memo:'模拟车主修改'});
@@ -172,12 +172,12 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   await click(one('[data-area=mail]'));
   const receiptButton=()=>[...d.querySelectorAll('.message-open')].find(b=>b.textContent.includes('已确认收货'));
   assert.match(receiptButton().textContent,/查看已完成的发货单/);
-  assert(receiptButton().textContent.includes(s.id.slice(0,8)));
+  assert(!receiptButton().textContent.includes(s.id.slice(0,8)));
   writes=[];await click(receiptButton());
   assert.deepEqual(writes,[[notice.id,'发货单详情']]);
   assert.equal(d.querySelectorAll('.ship-parcel').length,1);
   assert(one('.ship-manifest').open);assert(one('.receipt-time'));
-  assert.match(body(),/已完成/);assert(body().includes(s.id.slice(0,8)));assert.match(body(),/TEST027/);
+  assert.match(body(),/已完成/);assert.equal(one('.ship-parcel .record-number small').textContent,s.id);assert.match(body(),/TEST027/);
   assert(one('[data-role=owner][aria-pressed=true]'));
   await click(one('[data-area=mail]'));assert(!receiptButton());assert.equal(d.querySelectorAll('.message-open').length,1);
   await user('m');await rpc('parcel.receive',corrected);await user('o');assert.equal((await reminders()).length,0);

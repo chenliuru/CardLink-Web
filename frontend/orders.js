@@ -31,9 +31,23 @@ function orderTotals(rows){
 }
 async function ordersPage(view=preferredRole(),options={}){
  const owner=view==='owner',peer=owner?'车员':'车主',account=me;
- const rows=await e1Rpc('orders.list',{view});
+ let rows=await e1Rpc('orders.list',{view});
  if(account!==me)return;
  if(!Array.isArray(rows))throw Error('订单未加载，请重试');
+ let numberingUnavailable=false;
+ const byCar=new Map(rows.map(o=>[o.car_id,o.title]));
+ if(new Set(byCar.values()).size<byCar.size){
+  let ids=publicationOrder.get(account);
+  if(!ids||ids.filter(id=>byCar.has(id)).length!==byCar.size){
+   try{ids=(await publishedCars()).map(c=>c.id);}catch{ids=[];}
+   if(account!==me)return;
+  }
+  const ordered=ids.filter(id=>byCar.has(id));
+  if(ordered.length===byCar.size){
+   const titles=carTitles(ordered.map(id=>({id,title:byCar.get(id)})));
+   rows=rows.map(o=>({...o,title:titles.get(o.car_id)}));
+  }else numberingUnavailable=true;
+ }
  const labels=new Map(),names=new Map();
  for(const o of rows){
   if(!names.has(o.person))names.set(o.person,new Set());
@@ -41,7 +55,7 @@ async function ordersPage(view=preferredRole(),options={}){
  }
  for(const o of rows)labels.set(o.person_ref,o.person+(names.get(o.person).size>1?' · '+o.person_ref.slice(0,8):''));
  const people=[...labels].map(([id,name])=>[id,name]);
- const cars=[...new Map(rows.map(o=>[o.car_id,o.title]))].map(([id,title])=>[id,title+' · '+id.slice(0,6)]);
+ const cars=[...new Map(rows.map(o=>[o.car_id,o.title]))];
  const query=input('orders-search',options.query||'','search',{placeholder:peer+'、车次、成员、状态或订单号','aria-label':'搜索订单和小卡',autocomplete:'off'});
  function dropdown(key,name,choices){
   const value=choices.some(([id])=>id===options[key])?options[key]:choices[0][0];
@@ -113,6 +127,7 @@ async function ordersPage(view=preferredRole(),options={}){
  query.addEventListener('input',draw);
  setPageMode('app');route();setMainArea('orders',view);
  panel(pageTitle(owner?'订单管理':'我的小卡',refresh),
+  numberingUnavailable?el('p',{class:'ledger-note',role:'status'},'暂时无法核对发布时间，重名车次未编号。请刷新后重试。'):null,
   el('div',{class:'ledger-filters'},el('div',{class:'search-field'},icon('find'),query),car,person,status),
   el('div',{class:'ledger-bar'},by,reset),summary,
   el('small',{class:'ledger-note'},'金额仅统计筛选范围内已出账的有效卡款，补款和邮费请看账单。'),groups);
@@ -120,7 +135,7 @@ async function ordersPage(view=preferredRole(),options={}){
 }
 function orderEntry(o,cards,title,view,refresh,focus){
  const all=o.cards,active=o.status==='ACTIVE',lines=el('div',{class:'ledger-lines'});
- const actions=el('div',{class:'ledger-actions'},button('查看排表',()=>detail(o.car_id),'quiet'));
+ const actions=el('div',{class:'ledger-actions'},button('查看排表',()=>detail(o.car_id,false,'board','manage',null,o.title),'quiet'));
  const bills=new Set(),parcels=new Set();
  for(const c of all){
   const pay=c.bill_status?billStatus[c.bill_status]:active?'未出账':'';
@@ -132,8 +147,8 @@ function orderEntry(o,cards,title,view,refresh,focus){
   if(c.bill_id)bills.add(c.bill_id);
   if(c.parcel_id)parcels.add(c.parcel_id);
  }
- for(const id of bills)actions.append(button('卡款账单'+(bills.size>1?' '+id.slice(0,6):''),()=>messageBillPage({kind:'CARD',payload:{bill_id:id}},view),'quiet'));
- for(const id of parcels)actions.append(button('发货单 '+id.slice(0,8),()=>messageParcelPage(id,[view]),'quiet'));
+ for(const id of bills)actions.append(button('卡款账单'+(bills.size>1?' · '+all.filter(c=>c.bill_id===id).map(c=>c.name).join('、'):''),()=>messageBillPage({kind:'CARD',payload:{bill_id:id}},view),'quiet'));
+ for(const id of parcels)actions.append(button('发货单 · '+all.filter(c=>c.parcel_id===id).map(c=>c.name).join('、'),()=>messageParcelPage(id,[view]),'quiet'));
  if(active&&o.locked_at)actions.append(button('采购进度',()=>fulfillmentPage(o.car_id),'quiet'));
  if(view==='member'&&all.some(c=>c.stage==='STOCK'))actions.append(button('查看囤货',()=>shippingPage('stock','ALL',all.find(c=>c.stage==='STOCK').arrival_id),'quiet'));
  if(o.can_cancel)actions.append(button('取消认领',async()=>{
@@ -151,7 +166,7 @@ function orderEntry(o,cards,title,view,refresh,focus){
   all.some(c=>c.resolution==='PENDING')?el('p',{class:'bill-warning'},'有款项待私下处理，请查看卡款账单。'):null,actions);
  const stages=[...new Set(cards.map(c=>stageFor(o,c)))];
  const amount=cards.reduce((n,c)=>n+Number(c.cents),0);
- return orderRow(title+' · 第'+o.set_no+'套',o.id.slice(0,8)+' · '+cards.map(c=>c.name).join('、'),
+ return orderRow(title+' · 第'+o.set_no+'套',cards.map(c=>c.name).join('、'),
   active?(cards.some(c=>!c.bill_id)?'预计 ':'')+cash(amount):'',stages.length>1?'多种进度':stages[0],
   active?'live-tag':'muted-tag',content,focus===o.id);
 }

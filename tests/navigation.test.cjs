@@ -412,3 +412,77 @@ test('E1.0.1 parcels combine fee stages while retaining exact row actions and re
  await click('[data-role=member]');await click('[data-key=member]');
  assert.deepEqual(labels(),['全部进度','补邮中','待发货','待收货']);
 });
+test('E1.0.2 member payment entry stays above the tabs and only requests the selected car on click',async t=>{
+ const {w,q,many,click,find}=mount();t.after(()=>w.close());
+ const opened=[];
+ augment(w,{'bills.list':async(p,next)=>p.carId?[
+  {car_id:'car2',owner_uid:'other',id:'wrong'},{car_id:'car0',owner_uid:'o',id:'right'}]:next(),
+  'payment.get':p=>{opened.push(p.billId);return {label:'模拟方式'}}});
+ await w.draw('member');await click('.car-card');
+ assert(q('.car-overview + .car-payment + .detail-tools'));
+ await click('[data-key=info]');assert.equal(many('.car-payment').length,1);
+ assert(!q('.section-body .car-payment'));assert.deepEqual(opened,[]);
+ await click('.car-payment');assert.deepEqual(opened,['right']);
+ assert.match(q('dialog').textContent,/模拟方式/);q('dialog .primary').click();await settle();
+ await click('[data-key=board]');assert(q('.car-payment'));
+ await find('收款码','车次信息与单价');assert(q('.finder-item'));
+ await click('.finder .icon-only');await click('[data-role=owner]');await click('.car-card');
+ assert(!q('.car-payment'));await click('[data-key=info]');assert.match(q('.section-body').textContent,/设置 \/ 查看收款信息/);
+});
+test('E1.0.2 titles use publication order, not claim order or the active filter, and never expose the car ID',async t=>{
+ const {w,q,many,click,input,find,calls}=mount();t.after(()=>w.close());
+ const names=['yzy2.0','wm','yzy2.0'];
+ const rows=[2,0,1,2].map((j,i)=>({id:'deadbeef-'+i,car_id:'car'+j,title:names[j],artist:'团',
+  person:'甲',person_ref:'p',set_no:i+1,status:'ACTIVE',created_at:new Date().toISOString(),
+  cards:[{stage:'WAITING',name:'月',cents:400}]}));
+ augment(w,{list:async(p,next)=>(await next()).map((c,i)=>({...c,title:names[i],is_participant:true})),
+  'orders.list':()=>rows});
+ await w.draw('member');await settle();calls.length=0;
+ await click('[data-area=orders]');
+ assert.deepEqual(many('#orders-car option').map(n=>n.textContent),['全部车次','yzy2.0（1）','yzy2.0（2）','wm']);
+ assert(!calls.includes('list'));assert(!q('.order-row summary').textContent.includes('deadbeef'));
+ input('#orders-search','yzy2.0（2）');assert.equal(many('.order-row').length,1);
+ await click('[data-key=person]');assert.match(q('.order-row summary').textContent,/yzy2.0（2）/);
+ await click('[data-role=owner]');assert.equal(q('#orders-car option[value=car2]').textContent,'yzy2.0（1）');
+ await click('[data-role=member]');await find('搜索车次','搜索车次');
+ assert(!q('.finder').textContent.includes('car0'));assert.match(q('.finder').textContent,/yzy2.0（1）/);
+});
+test('E1.0.2 shipping charge summaries hide legacy IDs while details, search and carrier numbers stay usable',async t=>{
+ const {w,q,many,click,input}=mount();t.after(()=>w.close());
+ const id='aabb1234-0000-4000-8000-000000000000',parcel='ccdd5678-0000-4000-8000-000000000000';
+ augment(w,{'bills.list':async(p,next)=>{
+  const [base]=await next();
+  return ['合邮补邮','追加包材差额','自定义'].map((label,i)=>({...base,id:i?'bill'+i:id,
+   kind:i===2?'EXTRA':'SHIPPING',title:label+' · ccdd5678',created_at:'2026-12-22T00:00:00Z',
+   events:[{type:'POSTAGE_ISSUED',data:{parcel_id:parcel},at:'2026-12-22T00:00:00Z'}]}));
+ },'notifications.listRole':()=>({rows:[{kind:'BILL_OVERDUE',id:'n',payload:{bill_id:id,label:'合邮补邮 · ccdd5678 · aabb1234'},created_at:'2026-12-22T00:00:00Z'}]}),
+ 'parcel.list':async(p,next)=>{const data=await next();return [{...data[0],id:parcel},data[1]]}});
+ await w.draw('member');assert.doesNotMatch(q('.message-open').textContent,/ccdd5678|aabb1234/);
+ await click('[data-area=bill]');
+ for(const role of ['member','owner']){
+  if(role==='owner')await click('[data-role=owner]');
+  const summaries=many('.order-row > summary');
+  assert.match(summaries[0].textContent,/合邮补邮/);assert.match(summaries[1].textContent,/追加包材差额/);
+  assert.doesNotMatch(summaries[0].textContent+summaries[1].textContent,/ccdd5678|aabb1234/);
+  assert.match(summaries[2].textContent,/自定义 · ccdd5678/);
+  input('#bill-search','aabb1234');assert.equal(many('.order-row').length,1);
+  await click('.order-row > summary');assert(!q('.record-number').open);
+  await click('.record-number summary');assert.equal(q('.record-number small').textContent,id);
+ }
+ await click('[data-area=ship]');
+ assert.doesNotMatch(q('.order-row > summary').textContent,/ccdd5678/);
+ assert.match(q('.order-row > summary').textContent,/星光限定/);
+ assert.match(many('.order-row > summary')[1].textContent,/SF1234/);
+ input('#ship-search',parcel);assert.equal(many('.order-row').length,1);
+});
+
+test('E1.0.2 a failed publication lookup keeps the orders available without guessing their numbers',async t=>{
+ const {w,q,many,click}=mount();t.after(()=>w.close());
+ await w.draw('member');await settle();
+ augment(w,{list:()=>{throw Error('offline')},'orders.list':()=>[1,2].map(i=>({
+  id:'order'+i,car_id:'new'+i,title:'wm',person:'甲',person_ref:'p',set_no:1,status:'ACTIVE',
+  cards:[{stage:'WAITING',name:'月',cents:400}]}))});
+ await click('[data-area=orders]');
+ assert.deepEqual(many('#orders-car option').map(n=>n.textContent),['全部车次','wm','wm']);
+ assert.equal(many('.order-row').length,2);assert.match(q('.ledger-note').textContent,/重名车次未编号/);
+});
