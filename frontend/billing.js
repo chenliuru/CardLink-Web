@@ -1,12 +1,35 @@
 'use strict';
 // C2 uses scoped RPC; image retrieval is separately authorized.
-function simulatedPostageImage(cents,title){
- const paper=el('canvas',{width:700,height:300}),ctx=paper.getContext('2d');
- ctx.fillStyle='#f1f8ff';ctx.fillRect(0,0,700,300);
- ctx.fillStyle='#20385b';ctx.font='bold 30px sans-serif';ctx.fillText('CardLink  ·  模拟补邮凭证',34,58);
- ctx.font='bold 48px sans-serif';ctx.fillText(cash(cents),34,137);
- ctx.font='24px sans-serif';ctx.fillText(title,34,199);ctx.fillText('内测专用 · 未发生真实交易',34,259);
- return paper.toDataURL('image/jpeg',0.88);
+// Only the image acknowledged in the preview can be submitted.
+async function paymentProofDialog({amount,detail,confirmLabel='提交待核款',title='上传付款凭证',fileId='bill-proof-file'}){
+ const file=el('input',{id:fileId,type:'file',accept:'image/jpeg,image/png,image/webp'});
+ const preview=el('div',{class:'payment-preview','aria-live':'polite'});
+ const change=el('label',{for:file.id},'选择模拟付款截图');
+ let version=0,image=null,processing=false;
+ file.addEventListener('change',async()=>{
+  const request=++version,chosen=file.files?.[0];
+  image=null;processing=!!chosen;
+  preview.textContent=chosen?'正在处理图片…':'';
+  change.textContent='选择模拟付款截图';
+  if(!chosen)return;
+  try{
+   const data=await imageData(chosen,1600);
+   if(request!==version)return;
+   image=data;
+   preview.replaceChildren(el('img',{class:'bill-proof-image',src:image,alt:'待提交的模拟付款凭证'}));
+   change.textContent='更换模拟付款截图';
+  }catch(error){
+   if(request!==version)return;
+   file.value='';
+   preview.textContent=error.message.startsWith('请选择')||error.message.startsWith('图片压缩')?error.message:'图片读取失败，请重新选择。';
+  }finally{if(request===version)processing=false;}
+ });
+ const answer=await askDialog({title,message:'内测仅上传模拟截图。请勿真实转账或上传含个人信息的图片。仅你和车主可以查看凭证。',
+  summary:el('section',{class:'payment-upload'},el('div',{class:'car-line'},el('strong',{},'本次模拟支付'),el('strong',{},cash(amount))),
+   el('p',{},detail),change,file,el('small',{},'支持 JPG、PNG、WebP，最大 15 MB。'),preview),
+  validate:()=>processing?'图片处理中，请稍候。':!image?'请先选择模拟付款截图。':'',confirmLabel});
+ version++;
+ return answer?image:null;
 }
 async function billRpc(action,p={}){
  const r=await db.rpc('cl_web_c2',{p_action:action,p});
@@ -42,6 +65,13 @@ function billLines(lines){
   el('span',{},'第'+l.set_no+'套 · '+l.member+(l.cancelled_at?'（已取消）':'')),
   el('strong',{},cash(l.amount_cents)))));
 }
+async function submitBillProof(b,refresh){
+  const image=await paymentProofDialog({amount:b.active_cents,detail:'车主 '+b.owner_name+' · '+b.title,
+   title:b.status==='REJECTED'?'重新上传凭证':'上传付款凭证'});
+  if(!image)return;
+  await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
+  await refresh();tell('凭证已提交，等待车主核款。');
+}
 function billCard(b,view,refresh){
  const owner=view==='owner'&&b.is_owner,shipping=b.kind==='SHIPPING';
  const paidAction=async()=>{
@@ -68,22 +98,6 @@ function billCard(b,view,refresh){
   await refresh();tell('已保留私下处理记录。');
  };
  const proofs=b.proofs||[], pending=proofs.find(p=>p.status==='PENDING');
- const submitProof=async()=>{
-  if(shipping){
-   const ok=await askDialog({title:'模拟补邮',message:'系统会生成一张模拟凭证供车主核款，无需转账或上传截图。',summary:el('strong',{},b.title+' · '+cash(b.active_cents)),confirmLabel:'提交模拟凭证'});
-   if(!ok)return;
-   const image=simulatedPostageImage(b.active_cents,b.title);
-   await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
-   await refresh();tell('已提交模拟补邮凭证，等待车主核款。');return;
-  }
-  const file=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',id:'bill-proof-file'});
-  const answer=await askDialog({title:'提交付款凭证',message:'请上传对应此账单的付款截图。仅你和车主可以查看。内测请使用模拟截图，避免上传真实金融信息。',summary:el('div',{},el('p',{},'账单金额：'+cash(b.active_cents)),el('label',{for:file.id},'选择付款截图'),file),confirmLabel:'提交待核款'});
-  if(!answer)return;
-  if(!file.files?.[0])throw Error('请选择付款截图');
-  const image=await imageData(file.files[0],1600);
-  await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
-  await refresh();tell('凭证已提交，等待车主核款。');
- };
  const viewProof=async p=>{
   const value=await billRpc('proof.get',{proofId:p.id});
   if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value.image||''))throw Error('付款凭证读取失败');
@@ -114,8 +128,8 @@ function billCard(b,view,refresh){
   b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},shipping?'补邮单有变动，请核对当前金额和原付款记录。系统不会自动退款。':'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
   proofBox,
   owner?el('div',{class:'bill-actions'},pending&&b.status==='PENDING_REVIEW'?button('核款通过',()=>reviewProof('APPROVED'),'primary'):null,pending&&b.status==='PENDING_REVIEW'?button('驳回凭证',()=>reviewProof('REJECTED'),'quiet'):null,billOpen(b)?button('人工确认付款',paidAction,'primary'):null,billOpen(b)||b.status==='PENDING_REVIEW'?button('延长期限',extendAction,'quiet'):null,!shipping&&billOpen(b)?button('创建补款',()=>createExtraBill(b,refresh),'quiet'):null,b.private_resolution==='PENDING'&&b.status!=='PENDING_REVIEW'?button('标记私下处理完成',resolveAction,'quiet'):null):null,
-  !owner?el('div',{class:'bill-actions'},canViewPayment?button('查看车主收款信息',viewPayment,'quiet'):null,!shipping&&billOpen(b)?el('label',{class:'consent'},el('input',{type:'checkbox',class:'batch-bill-choice','data-bill-id':b.id}), '加入合并付款'):null,billOpen(b)?button(shipping?'模拟补邮':b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',submitProof,'primary'):null):null,
-  !owner&&b.status==='PENDING_REVIEW'?el('p',{class:'bill-meta'},'已提交付款凭证，等待车主核款。'):null,
+  !owner?el('div',{class:'bill-actions'},canViewPayment?button('查看车主收款信息',viewPayment,'quiet'):null,!shipping&&billOpen(b)?el('label',{class:'consent'},el('input',{type:'checkbox',class:'batch-bill-choice','data-bill-id':b.id}), '加入合并付款'):null,billOpen(b)?button(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证',()=>submitBillProof(b,refresh),'primary'):null):null,
+  !owner&&b.status==='PENDING_REVIEW'?el('p',{class:'bill-meta'},'已提交付款凭证，等待车主核款。'+(shipping&&pending?'如需更换，请联系车主驳回后重新上传。':'')):null,
   events.length?el('details',{class:'bill-events'},el('summary',{},'处理记录'),...events.map(e=>el('div',{},el('strong',{},billEventNames[e.type]||e.type),el('small',{},formatTime(e.at)),e.data?.note?el('p',{},e.data.note):e.data?.reason?el('p',{},e.data.reason):null))):null,
   b.kind==='SHIPPING'?button('查看发货单',()=>shippingPage(owner?'owner':'member'),'quiet'):button('查看车次',()=>detail(b.car_id),'quiet'));
 }
@@ -141,10 +155,10 @@ async function submitBatch(list,refresh,scope=null){
  const ids=[...(scope||root).querySelectorAll('.batch-bill-choice:checked')].map(x=>x.dataset.billId);
  if(ids.length<2)throw Error('请至少选择两笔同一车主的未付款账单');
  const preview=await c24Rpc('batch.preview',{billIds:ids});
- const file=el('input',{id:'batch-proof-file',type:'file',accept:'image/jpeg,image/png,image/webp'});
- const answer=await askDialog({title:'合并付款',message:'同一车主的多笔账单可合并提交一张付款凭证。',summary:el('div',{},el('p',{},'合计：'+cash(preview.total_cents)),el('label',{for:file.id},'选择付款截图'),file),confirmLabel:'提交合并凭证'});
- if(!answer)return;if(!file.files?.[0])throw Error('请选择付款截图');
- const image=await imageData(file.files[0],1600);await c24Rpc('batch.submit',{billIds:ids,image,submittedCents:preview.total_cents,commandId:crypto.randomUUID()});await refresh();tell('合并付款凭证已提交。');
+ const image=await paymentProofDialog({amount:preview.total_cents,detail:'同一车主的 '+ids.length+' 笔账单合并提交一张凭证。',
+  title:'合并付款 · 上传付款凭证',fileId:'batch-proof-file',confirmLabel:'提交合并凭证'});
+ if(!image)return;
+ await c24Rpc('batch.submit',{billIds:ids,image,submittedCents:preview.total_cents,commandId:crypto.randomUUID()});await refresh();tell('合并付款凭证已提交。');
 }
 async function reviewBatch(batch,refresh,decision){
  const value=await c24Rpc('batch.get',{batchId:batch.id});

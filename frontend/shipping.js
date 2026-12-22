@@ -13,12 +13,21 @@ function shipGroups(items,key){
  return [...groups.values()];
 }
 function shipLine(x){return x.car_title+' · 第'+x.set_no+'套 · '+x.member_name;}
-function shipPayment(payCents,title){
- return {payCents,image:payCents?simulatedPostageImage(payCents,title):undefined};
+// Reuse the same form nodes when the member goes back from the proof step.
+async function shipCheckout(form,render,quote){
+ while(true){
+  const decision=askDialog(form);
+  render();
+  if(!await decision)return null;
+  const {amount,detail}=quote();
+  if(!amount)return {payCents:0};
+  const image=await paymentProofDialog({amount,detail,confirmLabel:form.confirmLabel+'并上传凭证'});
+  if(image)return {payCents:amount,image};
+ }
 }
 function shipPayLabel(box,action,due){
  const confirm=box.closest('dialog')?.querySelector('.claim-dialog-actions .primary');
- if(confirm)confirm.textContent=due?action+'并模拟付款':action;
+ if(confirm)confirm.textContent=due?'下一步 · 上传付款凭证':action;
 }
 function shipMaterialTotal(catalog,qty){
  return catalog.reduce((sum,row,i)=>sum+row.unit_cents*(qty[i]||0),0);
@@ -156,17 +165,20 @@ async function shipRequest(ids){
   shipPayLabel(costBox,'提交申请',x.total);
  }
  fields.province.addEventListener('change',render);include.addEventListener('change',render);
- const decision=askDialog({title:'确认合邮申请',message:'车主：'+cards[0].owner_name+'。提交时一并模拟支付邮费和打包费，等待车主核款。不会真实扣款或寄送。',
+ const payment=await shipCheckout({title:'确认合邮申请',message:'车主：'+cards[0].owner_name+'。核对邮费和打包费后，下一步上传模拟付款截图。零元可直接提交。',
   summary:el('div',{},el('strong',{},'已选 '+selected.length+' 张'),lines(selected),
    left.length?el('div',{class:'ship-left'},el('strong',{},'同一车主还有 '+left.length+' 张未选'),lines(left),
     el('label',{class:'ship-check'},include,'全部加入这个包裹'),el('small',{},'不勾选可继续囤货，打包前也能在“我的发货单”里追加。')):null,
-   fields.nodes,picker.nodes,costBox),validate:()=>fields.validate()||picker.validate(),confirmLabel:'提交申请'});
- render();if(!await decision)return;
+   fields.nodes,picker.nodes,costBox),validate:()=>fields.validate()||picker.validate(),confirmLabel:'提交申请'},render,()=>{
+  const x=price();
+  return {amount:x.total,detail:'车主 '+cards[0].owner_name+' · '+items().length+' 张小卡 · 邮费 '+cash(x.postage)+' ＋ 打包费 '+cash(x.material)};
+ });
+ if(!payment)return;
  const expectedCents=price().total;
  const order=await shipRpc('parcel.create',{...fields.read(),ids:items().map(x=>x.id),stockIds,quantities:picker.quantities(),
-  ruleRevision:rule.revision,expectedCents,...shipPayment(expectedCents,'发货单 · 邮费与打包费'),commandId:crypto.randomUUID()});
+  ruleRevision:rule.revision,expectedCents,...payment,commandId:crypto.randomUUID()});
  await shippingPage('member');
- tell('发货申请已提交。'+(order.pay_cents?'已模拟支付 '+cash(order.pay_cents)+'，等待车主核款。':'无需付款，等待车主打包。'));
+ tell('发货申请已提交。'+(order.pay_cents?'已提交模拟付款凭证 '+cash(order.pay_cents)+'，等待车主核款。':'无需付款，等待车主打包。'));
 }
 function stockSection(cards){
  const selected=new Set(),inputs=[];
@@ -255,14 +267,17 @@ async function appendCards(s,refresh){
  }
  choices.forEach(c=>c.addEventListener('change',update));
  all.addEventListener('change',()=>{choices.forEach(c=>c.checked=all.checked);update();});
- const decision=askDialog({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，只补新增费用。',
+ const payment=await shipCheckout({title:'追加小卡',message:'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+'。沿用本单地址和计费规则，只补新增费用。',
   summary:el('div',{},el('label',{class:'ship-check'},all,'全选可追加的 '+choices.length+' 张'),
    s.addable.map((x,i)=>el('label',{class:'ship-check ship-stock'},choices[i],el('span',{},shipLine(x),el('small',{},'到货 '+formatTime(x.arrived_at))))),picker.nodes,preview),
-  validate:()=>ids().length?picker.validate():'请至少选择一张小卡。',confirmLabel:'确认追加'});
- update();if(!await decision)return;
+  validate:()=>ids().length?picker.validate():'请至少选择一张小卡。',confirmLabel:'确认追加'},update,()=>({
+   amount:due(),detail:'车主 '+s.owner_name+' · 追加 '+ids().length+' 张 · 新增打包费 '+cash(extra())+
+    (extra()>due()?'，抵扣 '+cash(extra()-due()):'')+'。邮费不变。'
+  }));
+ if(!payment)return;
  const result=await shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,quantities:picker.quantities(),
-  expectedCents:total(),...shipPayment(due(),'追加小卡 · 打包费差额'),commandId:crypto.randomUUID()});
- await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已模拟支付 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'));
+  expectedCents:total(),...payment,commandId:crypto.randomUUID()});
+ await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已提交模拟付款凭证 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'));
 }
 function shipStatus(s){
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
@@ -313,20 +328,25 @@ function parcelCard(s,view,settings){
   if(await askDialog({title:'按当前规则出账',message:'该包裹申请时尚无计费规则。',summary:el('div',{},province+' · '+s.items.length+' 张 · 共 '+cash(cost.total)),confirmLabel:'生成补邮单'}))
    await save('fee',{ruleRevision:settings.rule.revision},'补邮单已生成。');
  };
- const openBill=async(billId=s.bill_id)=>{
+ const openBill=async(billId=s.bill_id,upload=false)=>{
   const bill=(await billRpc('bills.list',{view})).find(x=>x.id===billId);
   if(!bill)throw Error('未找到补邮单，请刷新后重试。');
   const reload=async()=>{await openBill(billId);};
+  if(upload&&!owner&&billOpen(bill)){
+   await submitBillProof(bill,refresh);
+   return;
+  }
   panel(button('‹ 返回发货单',refresh,'quiet'),el('h1',{},'合邮补邮单'),billCard(bill,view,reload),
    owner&&bill.status==='PENDING_REVIEW'&&!bill.proofs?.some(p=>p.status==='PENDING')?button('前往合并付款核款',()=>billsPage('owner'),'primary'):null);
  };
  const charges=s.charges||[],multiple=charges.length>1,hasPaid=charges.some(x=>x.status==='PAID');
  const billAction=(b,idx)=>{
   const review=owner&&b.status==='PENDING_REVIEW',pay=!owner&&live&&['UNPAID','REJECTED'].includes(b.status);
-  const label=review?'补邮核款':pay?(idx?'补差额':'去补邮'):'查看补邮单';
-  const action=button(label,()=>openBill(b.id),review||pay?'primary':'quiet');
-  if(!multiple)return action;
-  return el('div',{class:'car-line ship-charge'},el('span',{},(idx?'差额单 '+idx:'原补邮单')+' · '+cash(b.cents),el('small',{},billStatus[b.status]+(b.credit?' · 差额 '+cash(b.credit):''))),action);
+  const label=review?'补邮核款':pay?(b.status==='REJECTED'?'重新上传凭证':'上传付款凭证'):'查看补邮单';
+  const action=button(label,()=>openBill(b.id,pay),review||pay?'primary':'quiet');
+  const controls=pay?el('div',{class:'ship-proof-actions'},button('查看补邮单',()=>openBill(b.id),'quiet'),action):action;
+  if(!multiple)return controls;
+  return el('div',{class:'car-line ship-charge'},el('span',{},(idx?'差额单 '+idx:'原补邮单')+' · '+cash(b.cents),el('small',{},billStatus[b.status]+(b.credit?' · 差额 '+cash(b.credit):''))),controls);
  };
  const canCancel=live&&s.bill_status!=='PENDING_REVIEW'&&(owner||state!=='PACKED'&&!hasPaid);
  return el('article',{class:'share-area ship-parcel'},

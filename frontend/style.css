@@ -252,3 +252,14 @@ footer{max-width:680px;color:#8a8498;margin-top:30px}
 .ship-counter input[type=number]{appearance:textfield;text-align:center;padding:8px 2px;height:40px;width:100%}
 .ship-counter input::-webkit-inner-spin-button,.ship-counter input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 @media(max-width:365px){.ship-material-row{grid-template-columns:1fr}.ship-counter{justify-self:end}.ship-rule-row{gap:4px}.ship-rule-row input{font-size:13px}}
+
+.payment-upload .car-line strong:last-child{color:#59369b;font-size:22px}
+.payment-upload label{display:block;margin:16px 0 6px;font-weight:600}
+.payment-upload input[type=file]{display:block;max-width:100%;width:100%;margin:0;background:#fff;border:1px dashed #aa9acb;padding:10px 8px;font-size:14px}
+.payment-upload input::file-selector-button{padding:9px 12px;margin-right:8px;border-radius:9px;border:0;background:#efeaff;color:#51358b;font-weight:600;cursor:pointer}
+.payment-upload small{display:block;margin-top:6px;color:#665b7c}
+.payment-preview:not(:empty){margin-top:12px;color:#91401b}
+.payment-preview .bill-proof-image{max-height:32vh;background:white}
+.ship-proof-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ship-proof-actions button{width:auto;margin:0}
+.ship-charge:has(.ship-proof-actions){flex-wrap:wrap}
