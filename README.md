@@ -1,8 +1,8 @@
 # CardLink Web
 
-韩娱小卡拼车管理工具。当前内测版本 **D3**。车主可管理车次、核款、采购、登记到货与发货。车员可认领、模拟付款、合邮和确认收货。仅限获准的测试账号、模拟收件信息和模拟付款。
+韩娱小卡拼车管理工具。当前内测版本 **D3.1**。车主可管理车次、核款、采购、登记到货与发货。车员可认领、模拟付款、合邮和确认收货。仅限获准的测试账号、模拟收件信息和模拟付款。
 
-[内测网页](https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=d3-20261222) · [版本和提交](docs/WEB_发布记录.md) · [接手说明](docs/WEB_跨账号开发交接.md) · [验收清单](docs/WEB_需求与验收追踪.md) · [业务需求](docs/CardLink_PRD_V1.6.md)
+[内测网页](https://redundant-crayfish-d5cmyf12f507e-1382245610.tcloudbaseapp.com/web-c2/index.html?v=d3-1-20261222) · [版本和提交](docs/WEB_发布记录.md) · [接手说明](docs/WEB_跨账号开发交接.md) · [验收清单](docs/WEB_需求与验收追踪.md) · [业务需求](docs/CardLink_PRD_V1.6.md)
 
 ## D3 囤货延期与提醒
 

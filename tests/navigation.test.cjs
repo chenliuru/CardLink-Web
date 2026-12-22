@@ -31,7 +31,7 @@ function mount(){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.draw=home;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -189,4 +189,20 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
  fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0','0']);
+});
+test('D3.1 due alerts appear without reloading, do not resurface across roles or replace forms',async t=>{
+ const {w,q,click}=mount();t.after(()=>w.close());
+ let records=[],delayed;
+ augment(w,{'notifications.listRole':({view})=>view==='owner'?{rows:[],other_unread:true}:
+  delayed?new Promise(done=>{delayed=done}):{rows:records,other_unread:false}});
+ await w.draw('member');assert(!q('.home-messages'));
+ records=[{kind:'STOCK_SOON',id:'n1',payload:{arrival_id:'a'},created_at:new Date().toISOString()}];
+ await w.refreshScheduled();assert.match(q('.home-messages').textContent,/3 天内到期/);
+ records=[];await w.refreshScheduled();assert(!q('.home-messages'));
+ delayed=true;const pending=w.refreshScheduled();await click('[data-role=owner]');
+ delayed({rows:[{kind:'STOCK_EXPIRED',id:'n2',payload:{arrival_id:'b'}}]});await pending;
+ assert(!q('.home-messages'));assert(q('[data-role=owner][aria-pressed=true]'));
+ delayed=null;await click('[data-role=member]');await click('[data-area=ship]');
+ const form=q('#stock-filter');records=[{id:'n3',kind:'BILL_OVERDUE',payload:{bill_id:'bill1'}}];
+ await w.refreshScheduled();assert(form);assert.equal(q('#stock-filter'),form);assert(q('.has-unread'));
 });

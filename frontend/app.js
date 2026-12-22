@@ -75,6 +75,7 @@ async function checkSessionOnReturn(){
   if(me!==previous||working)return;
   if(!session){flow.clear();login();tell('登录已失效，请重新验证邮箱。');}
   else if(previousSessionUser&&(session.user?.id||session.user?.uid)&&String(session.user.id||session.user.uid)!==String(previousSessionUser)){await start();}
+  else if(typeof activeRole!=='undefined'&&activeRole)void refreshScheduledMessages();
  }catch{if(me===previous&&!working)tell('网络暂不可用，登录状态暂未清除，请稍后刷新。');}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkSessionOnReturn();});
@@ -150,6 +151,32 @@ async function unreadMessages(view=preferredRole()){
  if(!Array.isArray(feed?.rows))throw Error('消息加载失败，请刷新重试。');
  return feed;
 }
+// Update only the inbox or badge. Never replace a form or another role's page.
+let refreshingMessages=false;
+async function refreshScheduledMessages(){
+ if(refreshingMessages||!me||navUser!==me||!activeRole||working)return;
+ const view=activeRole,account=me,page=root.firstElementChild,box=root.querySelector('.home-messages');
+ const unchanged=()=>navUser===account&&me===account&&activeRole===view&&page===root.firstElementChild&&
+  !working&&!document.querySelector('dialog[open]')&&box===root.querySelector('.home-messages')&&
+  (!box||(!box.contains(document.activeElement)&&box.getAttribute('aria-busy')!=='true'));
+ if(!unchanged())return;
+ const revision=box?.dataset.revision;
+ refreshingMessages=true;
+ try{
+  const feed=await unreadMessages(view);
+  if(!unchanged()||revision!==box?.dataset.revision)return;
+  showFeedState(feed);
+  const layout=root.querySelector('.home-layout'),inbox=root.querySelector('.inbox');
+  if((!layout&&!inbox)||feed.rows.map(x=>x.id).join(',')===(box?.dataset.messages||''))return;
+  const next=homeMessages(feed.rows,!!inbox,view);
+  if(!next)box?.remove();
+  else if(box)box.replaceWith(next);
+  else if(inbox)inbox.prepend(next);
+  else layout.querySelector('.home-top')?.after(next);
+  layout?.classList.toggle('with-news',!!next);
+ }catch{ /* Preserve existing messages until the next successful check. */ }
+ finally{refreshingMessages=false;}
+}
 function homeMessages(messages,inbox=false,view=preferredRole()){
  if(!messages.length)return null;
  const box=el('section',{class:'share-area home-messages','aria-label':'消息'});
@@ -215,6 +242,8 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
  }
  function render(){
   const rows=current.filter(n=>!pending.has(n.id));
+  box.dataset.revision=String(revision);
+  box.dataset.messages=rows.map(x=>x.id).join(',');
   box.hidden=!rows.length;
   if(box.isConnected&&!pending.size)setUnread(rows.length>0);
   const locked=readingAll||!!opening,busy=locked||pending.size>0;
