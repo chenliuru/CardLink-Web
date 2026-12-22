@@ -576,3 +576,35 @@ body:has(.finder[open]){overflow:hidden}
  .role-choice{padding-inline:10px}
  .has-nav .find-button{padding-inline:7px}
 }
+
+/* D2.6 */
+.home-top{grid-column:1/-1;min-width:0}
+.home-tasks{margin:0 0 18px;border-radius:var(--r);background:white;border:1px solid var(--line);padding:14px 18px 10px}
+.home-tasks .car-line{margin:0 0 10px;gap:6px;flex-wrap:wrap}
+.home-tasks h2{font-size:16px;margin:0}
+.home-tasks small{font-size:12px;color:var(--muted)}
+.home-tasks button.quiet{margin:0;padding:4px 8px;min-height:30px;font-size:13px}
+.todo-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.todo-list button.todo-item{display:flex;min-width:0;flex-direction:column;align-items:stretch;justify-content:center;gap:4px;text-align:left;background:var(--soft);border:1px solid transparent;color:var(--muted);padding:10px 16px;border-radius:12px;margin:0;font-size:14px;font-weight:500;line-height:1.3}
+.todo-item span{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.todo-item span+span{justify-content:start;align-items:baseline;font-size:13px}
+.todo-item strong{font-size:26px;line-height:1.25;font-variant-numeric:tabular-nums}
+.todo-item .ico{width:15px;height:15px}
+.todo-list .todo-item.has-tasks{color:var(--ink);background:#f4f2ff}
+.todo-item.has-tasks strong{color:var(--accent)}
+.todo-list [data-todo=expired].has-tasks{background:#fff2eb}
+.todo-item[data-todo=expired].has-tasks strong{color:#ab401c}
+.todo-list button.todo-item:is(:hover,:focus-visible){border-color:var(--accent);background:var(--accent-soft)}
+.stock-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.stock-tools select{margin:0;width:auto;max-width:100%}
+.stock-tools .append-link{width:auto;margin:0}
+@media(max-width:540px){
+ .home-tasks{padding:10px;margin-bottom:10px}
+ .home-tasks .car-line{margin-bottom:8px}
+ .todo-list{gap:6px}
+ .todo-list button.todo-item{padding:8px;font-size:13px}
+ .todo-item strong{font-size:22px}
+ .todo-item .ico{width:12px;height:12px}
+ .stock-tools select,.stock-tools .append-link{font-size:13px;padding:8px}
+}
+@media(max-width:365px){.todo-item .ico{display:none}}

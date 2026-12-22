@@ -105,3 +105,86 @@ test('D2.5 switch separates search, settings and main pages, retains account pre
  await w.direct('car1');assert.equal(who(),'owner');await w.direct('car0');assert.equal(who(),'member');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
 });
+
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+function augment(w,custom){
+ const original=w.stub.rpc;
+ w.stub.rpc=async(name,params)=>{
+  const op=params.p_action;
+  if(!Object.hasOwn(custom,op))return original(name,params);
+  return {data:await custom[op](params.p,async()=>(await original(name,params)).data)};
+ };
+}
+test('D2.6 member tasks open payable bills and mutually exclusive deadlines, including the 72-hour boundary',async t=>{
+ const {w,q,many,click}=mount();t.after(()=>w.close());
+ const now=Date.now();w.Date.now=()=>now;
+ const cards=[0,3*86400000,-1,3*86400000+1,null].map((ms,i)=>({id:'item'+i,owner_uid:'own',owner_name:'车主',car_title:'车',car_id:'car0',set_no:1,member_name:'成员'+i,arrived_at:now-44444,storage_due_at:ms==null?null:new Date(now+ms).toISOString()}));
+ augment(w,{'stock.list':()=>cards});
+ await w.draw('member');await settle();
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
+ await click('[data-todo=pay]');assert.equal(q('#bill-filter').value,'OPEN');assert.equal(many('.order-row').length,2);
+ await click('[data-area=car]');await click('[data-todo=soon]');
+ assert.equal(q('#stock-filter').value,'SOON');
+ assert.deepEqual(many('.ship-stock input').map(n=>n.value),['item0','item1']);
+ await click('[data-area=car]');await click('[data-todo=expired]');
+ assert.deepEqual(many('.ship-stock input').map(n=>n.value),['item2']);
+ const filter=q('#stock-filter');filter.value='ALL';filter.dispatchEvent(new w.Event('change'));
+ assert.equal(many('.ship-stock input').length,5);
+});
+test('D2.6 owner counts reviews per proof and parcels per action, filtering unchanged on refresh and empty lists',async t=>{
+ const {w,q,many,click,text}=mount();t.after(()=>w.close());
+ let parcels;
+ augment(w,{
+  'bills.list':async(p,next)=>{
+   assert.equal(p.view,'owner');
+   const bills=await next();
+   return [...bills,{...bills[1],id:'bill4'},{...bills[1],id:'bill5',kind:'SHIPPING'}];
+  },
+  'batch.list':()=>[{id:'batch1',status:'PENDING_REVIEW',user_name:'甲',submitted_cents:4000,bills:['bill1','bill4'].map(bill_id=>({bill_id,title:bill_id,amount_cents:2000}))}],
+  'parcel.list':async(p,next)=>{
+   assert.equal(p.view,'owner');
+   const [base]=await next();
+   return parcels??=[['OPEN','PAID'],['OPEN','NO_PAYMENT'],['PACKED','PAID'],['CANCELLED','PAID'],['SHIPPED','PAID'],['OPEN','PENDING_REVIEW'],['QUOTE',null],['OPEN','UNPAID']].map(([state,bill_status],i)=>({...base,state,bill_status,id:'o'+i}));
+  }
+ });
+ await w.draw('owner');await settle();
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
+ await click('[data-todo=review]');assert.equal(q('#bill-filter').value,'PENDING_REVIEW');
+ assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
+ await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
+ await click('[data-area=car]');await click('[data-todo=pack]');
+ assert.equal(q('#ship-filter').value,'待打包');assert.equal(many('.ship-parcel').length,2);
+ assert.match(text(),/核对并打包/);assert.doesNotMatch(text(),/登记发货/);
+ parcels=[parcels[2]];await click('[data-area=car]');await click('[data-todo=send]');
+ assert.equal(q('#ship-filter').value,'已打包');assert.equal(many('.ship-parcel').length,1);assert.match(text(),/登记发货/);
+ parcels=[];await click('.page-title .icon-only');assert.equal(q('#ship-filter').value,'已打包');assert.match(text(),/暂无符合/);
+ await click('[data-area=car]');assert.equal(q('[data-todo=pack] strong').textContent,'0');
+ await click('[data-todo=pack]');assert.match(text(),/暂无符合/);
+});
+test('D2.6 own joined car stays in member mode through finder, detail, bills and arrivals even with identical nicknames',async t=>{
+ const {w,q,many,click,input,find,text}=mount();t.after(()=>w.close());
+ const claims=['m','other'].map((user_uid,i)=>({user_uid,user_name:'星星',claim_id:'own'+i,member_ids:[i?'月':'星'],set_no:1}));
+ augment(w,{
+  list:async(p,next)=>(await next()).map(c=>({...c,is_participant:true})),
+  detail:async(p,next)=>({...await next(),claims:claims.map(({user_uid,...cl})=>({...cl,id:cl.claim_id,status:'ACTIVE'}))}),
+  'progress.list':async(p,next)=>({...await next(),claims})
+ });
+ await w.draw('member');assert.equal(many('.car-card').length,3);assert.match(text(),/我创建并参与的/);
+ await click(q('[data-car-id=car1]').closest('button'));assert(q('[data-role=member][aria-pressed=true]'));assert(!q('[data-key=manage]'));
+ assert.equal(many('button').filter(b=>b.textContent==='取消认领').length,1);
+ await click('.table-switch button');assert(!q('[data-key=manage]'));
+ await click(many('.detail-tools button')[1]);assert(q('[data-role=member][aria-pressed=true]'));await click('.panel>button');
+ await click('.detail-tools button');assert.match(text(),/我的到货/);assert.equal(many('.d1-arrival-row').length,1);assert.match(q('.d1-arrival-row').textContent,/第1套 · 星/);
+ assert(!q('.d1-progress-actions'));await find('到货','采购');input('#find-tool','冬季');await click('.finder-item');assert.match(text(),/我的到货/);
+ await click('[data-role=owner]');assert.equal(many('.car-card').length,1);await click('.car-card');assert(q('[data-key=manage]'));
+ await click('.detail-tools button');assert.equal(many('.d1-arrival-row').length,2);assert(q('.d1-progress-actions'));
+});
+test('D2.6 failed counts are not zeros, load independently and cannot overwrite another role',async t=>{
+ const {w,q,many,click}=mount();t.after(()=>w.close());
+ let fail=true,resolve;
+ augment(w,{'stock.list':()=>{if(fail)throw Error('offline');return new Promise(done=>resolve=done)}});
+ await w.draw('member');await settle();
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—']);assert(!q('.home-tasks .quiet').hidden);
+ fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0']);
+});

@@ -266,6 +266,13 @@ function orderRow(head,sub,amount,status,style,body,open=false){
   el('span',{class:'order-main'},el('strong',{},head),el('small',{},sub)),
   el('span',{class:'order-state'},amount?el('strong',{},amount):null,el('span',{class:'tag '+style},status)),icon('go')),body);
 }
+// One merged proof is one review, regardless of the number of bills in it.
+function reviewQueue(list,batches){
+ const ids=new Set(list.filter(b=>b.status==='PENDING_REVIEW').map(b=>b.id));
+ const grouped=batches.filter(x=>x.status==='PENDING_REVIEW'&&x.bills?.some(b=>ids.has(b.bill_id)));
+ const covered=new Set(grouped.flatMap(x=>x.bills.map(b=>b.bill_id)));
+ return {covered,count:grouped.length+[...ids].filter(id=>!covered.has(id)).length};
+}
 async function billsPage(view='member',carId=null,initial='ALL',query=''){
  setPageMode('app');
  const owner=view==='owner',payload={view,...(carId?{carId}:{} )};
@@ -287,8 +294,9 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  const batchBox=el('div',{class:'bill-list'});
  const summary=el('details',{class:'summary-fold'},el('summary',{},'金额汇总'),billSummary(list,view,key=>{filter.value=key;render()}));
  const merge=button('合并付款',()=>submitBatch(list,refresh,holder),'primary');
+ const queue=reviewQueue(list,batches);
  const quick=sectionTabs([['ALL','全部',list.length],['OPEN',owner?'待收款':'待付款',list.filter(billOpen).length],
-  ['PENDING_REVIEW','待核款',list.filter(b=>b.status==='PENDING_REVIEW').length],['PAID','已付款',null]],initial,key=>{
+  ['PENDING_REVIEW','待核款',queue.count],['PAID','已付款',null]],initial,key=>{
    filter.value=key;render();
   },'按账单状态查看');
 
@@ -311,11 +319,13 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
   merge.hidden=!canMerge;merge.disabled=true;merge.textContent='勾选至少两笔账单合并付款';
   const ids=new Set(shown.map(b=>b.id));
   const visible=batches.filter(x=>x.bills?.some(y=>ids.has(y.bill_id))&&(f==='ALL'||f==='DUE'&&x.status==='PENDING_REVIEW'||x.status===f||f==='PAID'&&x.status==='APPROVED'));
+  const individual=owner&&f==='PENDING_REVIEW'?shown.filter(b=>!queue.covered.has(b.id)):shown;
   batchBox.replaceChildren();
   if(visible.length){
    batchBox.append(el('h2',{},'合并付款'),...visible.map(x=>orderRow(x.user_name+' · '+x.bills.length+' 笔账单',
    x.bills.map(b=>b.title).join('、'),cash(x.submitted_cents),({APPROVED:'已通过',REJECTED:'已驳回',PENDING_REVIEW:'待核款'})[x.status],
-   x.status==='APPROVED'?'live-tag':'',batchCard(x,refresh))),el('h2',{},'账单明细'));
+   x.status==='APPROVED'?'live-tag':'',batchCard(x,refresh))));
+   if(individual.length)batchBox.append(el('h2',{},'账单明细'));
   }
   if(!shown.length){holder.replaceChildren(el('p',{class:'empty'},'暂无符合条件的账单。'));return;}
   if(grouped){
@@ -329,7 +339,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
     if(multiple)box.append(button('合并本组待付款',()=>submitBatch(group.bills,refresh,box),'primary'));
     return box;
    }));
-  }else holder.replaceChildren(...shown.map(b=>row(b,canMerge&&counts.get(b.owner_uid)>1)));
+  }else holder.replaceChildren(...individual.map(b=>row(b,canMerge&&counts.get(b.owner_uid)>1)));
  };
  holder.addEventListener('change',e=>{
   if(merge.hidden||!e.target.matches('.batch-bill-choice'))return;

@@ -150,6 +150,10 @@ function openFinder(){
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明',null,'info'],
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
+  ['车次','待办事项','首页 工作台',()=>home(activeRole)],
+  ['账单','待付款','待办 重新付款 补邮',()=>billsPage('member',null,'OPEN')],
+  ['囤货与发货','即将到期','待办 3天 小卡 囤货',()=>shippingPage('stock','SOON')],
+  ['囤货与发货','已到期','待办 逾期 小卡 囤货',()=>shippingPage('stock','EXPIRED')],
   ['账单','我的账单','付款 卡款 补邮 补款 上传截图 上传付款凭证 更换凭证 更换付款凭证 撤回凭证 撤回付款凭证 支付 驳回 账单详情 收款码',()=>billsPage('member')],
   ['账单','合并付款','合并账单 一起付款 待付款',()=>billsPage('member',null,'DUE')],
   ['囤货与发货','我的囤货 · 申请合邮','合单 申请发货 合并发货 已到货 包装 选卡 合寄 囤卡',()=>shippingPage('stock')],
@@ -161,6 +165,9 @@ function openFinder(){
   ['车主管理','减少套数','减套 取消车次',null,'reduce'],
   ['车主管理','复制车次与调价','复用车次配置 复制调价',null,'copy'],
   ['车主管理','核款工作台','车主核款 通过 驳回 收款 人工确认 补款 延期 车主账单 付款凭证',()=>billsPage('owner')],
+  ['车主管理','待核款','待办 付款凭证',()=>billsPage('owner',null,'PENDING_REVIEW')],
+  ['车主管理','待打包','待办 包裹',()=>shippingPage('owner','待打包')],
+  ['车主管理','待发货','待办 已打包 包裹',()=>shippingPage('owner','已打包')],
   ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 地址 补邮核款',()=>shippingPage('owner')],
   ['车主管理','设置收款信息','收款码 收款方式',paymentSettingsPage],
   ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
@@ -170,7 +177,7 @@ function openFinder(){
   previousQuery=search.value;const data=await b2Rpc('list');if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
   cars=data.filter(c=>{
-   if(Boolean(c.is_owner)!==owner)return false;
+   if(owner?!c.is_owner:c.is_owner&&!c.is_participant)return false;
    if(section==='arrival')return Number(c.set_count)>0&&(c.is_owner||c.is_participant);
    if(!admin)return true;
    if(!c.is_owner)return false;

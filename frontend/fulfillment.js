@@ -172,8 +172,9 @@ function fulfillmentTimeline({events=[],current_stage,current_event_id}){
 async function fulfillmentPage(carId){
  setPageMode('app');
  const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
- setMainArea('car',data.is_owner?'owner':'member');
- const owner=Boolean(data.is_owner),rows=d1ClaimRows(data,owner);
+ const owner=Boolean(data.is_owner)&&!await viewingOwnCarAsMember(c);
+ setMainArea('car',owner?'owner':'member');
+ const rows=d1ClaimRows(data,owner).filter(row=>owner||!data.is_owner||row.claim.user_uid===me.uid);
  const timeline=fulfillmentTimeline(data);
  const arrivalList=rows.length?el('div',{class:'d1-arrivals'},...rows.map(row=>{
   const arrival=row.arrival;

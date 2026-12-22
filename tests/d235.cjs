@@ -27,6 +27,12 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   for(let i=0;i<300&&w.busy();i++)await new Promise(resolve=>setTimeout(resolve,5));
   assert(!w.busy());
  };
+ const tasks=async(view,expected)=>{
+  await w.draw(view);
+  const counts=()=>Array.from(d.querySelectorAll('.todo-item strong'),n=>n.textContent);
+  for(let i=0;i<200&&counts().includes('…');i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(counts(),expected.map(String));
+ };
  const visit=async(kind,heading)=>{
   const view=(await db.query("select current_setting('test.uid') as uid")).rows[0].uid==='o'?'owner':'member';
   await w.draw(view);
@@ -43,8 +49,10 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   await db.exec('begin;reset role');
   for(const [bid,car,kind,title,n] of [[extra,c1,'EXTRA','指定补款',300],[card,c2,'CARD','合并卡款',500],[other,c1,'CARD','无关账单',400]])
    await db.query("insert into cl_web_bills(id,car_id,owner_uid,user_uid,kind,title,original_cents,active_cents,status,due_at) values($1,$2,'o','m',$3,$4,$5,$5,'UNPAID',now()+interval '1 day')",[bid,car,kind,title,n]);
+  await db.query("update cl_web_arrivals set storage_due_at=now()+interval '1 day' where id=$1",[c]);
   await db.exec('set role authenticated');
   await user('o');await rpc('rules.save',rates);await user('m');
+  await tasks('member',[3,1,3]);
   await seed('m','EXTRA_BILL_CREATED',{bill_id:extra});
   await seed('m','SHIP_CANCEL',{parcel_id:id()});
   await visit('SHIP_CANCEL',null);assert.match(one('#notice').textContent,/找不到/);
@@ -77,13 +85,25 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   const group=async kind=>{
    await visit(kind,'合并付款详情');assert.match(body(),/指定补款/);assert.match(body(),/合并卡款/);assert.doesNotMatch(body(),/无关账单/);
   };
-  await user('o');await group('BATCH_PROOF_SUBMITTED');assert.match(body(),/驳回/);
+  await tasks('member',[1,1,1]);
+  await user('o');await tasks('owner',[2,0,0]);
+  await click(one('[data-todo=review]'));
+  assert.equal(d.querySelectorAll('.order-row').length,2);
+  await group('BATCH_PROOF_SUBMITTED');assert.match(body(),/驳回/);
   await group('BATCH_PROOF_REPLACED');
   await user('m');await rpc('proof.withdraw',await proof(),'cl_web_c2');
-  await user('o');await group('BATCH_PROOF_WITHDRAWN');assert.match(body(),/这份合并凭证已撤回/);assert(!body().includes('驳回'));
+  await user('o');await tasks('owner',[1,0,0]);await group('BATCH_PROOF_WITHDRAWN');assert.match(body(),/这份合并凭证已撤回/);assert(!body().includes('驳回'));
   await user('m');const {batch_id}=await submit();assert.notEqual(swap.replacement_id,batch_id);
   await user('o');await call('batch.review',{batchId:batch_id,decision:'APPROVED'});
   await user('m');await group('BATCH_PROOF_APPROVED');assert.match(body(),/已确认付款/);
   console.log('PASS D2.3.5 exact combined payment after replacement, withdrawal, resubmission and approval');
+  await user('o');
+  const postage=(await rpc('bills.list',{view:'owner'},'cl_web_c2')).find(b=>b.id===s.bill_id);
+  await rpc('proof.review',{billId:s.bill_id,proofId:postage.proofs[0].id,expectedCents:postage.active_cents,decision:'APPROVED'},'cl_web_c2');
+  const ref=async()=>({id:s.id,revision:(await rpc('parcel.list',{view:'owner'}))[0].revision});
+  await tasks('owner',[0,1,0]);
+  await rpc('parcel.pack',{...await ref(),ids:[a,b]});await tasks('owner',[0,0,1]);
+  await rpc('parcel.ship',{...await ref(),carrier:'模拟快递',tracking:'TEST026'});await tasks('owner',[0,0,0]);
+  console.log('PASS D2.6 DOM + database: merged reviews, stock reservation, proof withdrawal, approval, packing and shipping');
  }finally{w.close();await db.exec('rollback')}
 };
