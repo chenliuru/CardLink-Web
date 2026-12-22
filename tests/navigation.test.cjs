@@ -23,6 +23,7 @@ function mount(){
    case 'bills.list':return {data:bills.map(b=>({...b,is_owner:p.view==='owner'}))};
    case 'batch.list':return {data:[]};
    case 'stock.list':return {data:[]};
+   case 'parcel.pendingReceipt':return {data:{count:parcels.filter(s=>s.state==='SHIPPED'&&!s.received_at).length}};
    case 'parcel.list':return {data:parcels};
    case 'rules.get':return {data:{rule:null,regions:[]}};
    case 'payment.get':return {data:{}};
@@ -121,7 +122,7 @@ test('D2.6 member tasks open payable bills and mutually exclusive deadlines, inc
  const cards=[0,3*86400000,-1,3*86400000+1,null].map((ms,i)=>({id:'item'+i,owner_uid:'own',owner_name:'车主',car_title:'车',car_id:'car0',set_no:1,member_name:'成员'+i,arrived_at:now-44444,storage_due_at:ms==null?null:new Date(now+ms).toISOString()}));
  augment(w,{'stock.list':()=>cards});
  await w.draw('member');await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1','1']);
  await click('[data-todo=pay]');assert.equal(q('#bill-filter').value,'OPEN');assert.equal(many('.order-row').length,2);
  await click('[data-area=car]');await click('[data-todo=soon]');
  assert.equal(q('#stock-filter').value,'SOON');
@@ -184,7 +185,7 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  let fail=true,resolve;
  augment(w,{'stock.list':()=>{if(fail)throw Error('offline');return new Promise(done=>resolve=done)}});
  await w.draw('member');await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—']);assert(!q('.home-tasks .quiet').hidden);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
  fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0']);
 });

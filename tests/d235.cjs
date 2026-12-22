@@ -11,10 +11,18 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   await db.query('insert into cl_web_notifications(recipient_uid,kind,payload) values($1,$2,$3)',[uid,kind,JSON.stringify(payload)]);
   await db.exec('set role authenticated');
  };
- let failRead=false,writes=[];
+ let failRead=false,writes=[],receipt;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+ const denied=async(op,p,re)=>{
+  await db.exec('savepoint receipt_guard');
+  await assert.rejects(rpc(op,p),re);
+  await db.exec('rollback to receipt_guard;release receipt_guard');
+ };
  w.scrollTo=()=>{};
  w.stub={rpc:async(name,{p_action,p})=>{
   if(name==='cl_web_b2')return {data:[]};
+  if(p_action==='parcel.receive')receipt=p;
   if(p_action==='notifications.read'){
    writes.push([p.notificationId,one('.panel h1')?.textContent]);
    if(failRead)return {error:{message:'模拟写入失败'}};
@@ -52,7 +60,7 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   await db.query("update cl_web_arrivals set storage_due_at=now()+interval '1 day' where id=$1",[c]);
   await db.exec('set role authenticated');
   await user('o');await rpc('rules.save',rates);await user('m');
-  await tasks('member',[3,1,3]);
+  await tasks('member',[3,1,3,0]);
   await seed('m','EXTRA_BILL_CREATED',{bill_id:extra});
   await seed('m','SHIP_CANCEL',{parcel_id:id()});
   await visit('SHIP_CANCEL',null);assert.match(one('#notice').textContent,/找不到/);
@@ -85,7 +93,7 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   const group=async kind=>{
    await visit(kind,'合并付款详情');assert.match(body(),/指定补款/);assert.match(body(),/合并卡款/);assert.doesNotMatch(body(),/无关账单/);
   };
-  await tasks('member',[1,1,1]);
+  await tasks('member',[1,1,1,0]);
   await user('o');await tasks('owner',[2,0,0]);
   await click(one('[data-todo=review]'));
   assert.equal(d.querySelectorAll('.order-row').length,2);
@@ -103,7 +111,45 @@ module.exports=async({db,rpc,id,user,c1,c2,rates,recipient,a,b,c})=>{
   const ref=async()=>({id:s.id,revision:(await rpc('parcel.list',{view:'owner'}))[0].revision});
   await tasks('owner',[0,1,0]);
   await rpc('parcel.pack',{...await ref(),ids:[a,b]});await tasks('owner',[0,0,1]);
+  const packed=await ref();await user('m');
+  await denied('parcel.receive',packed,/仅已发货/);
+  await user('o');
   await rpc('parcel.ship',{...await ref(),carrier:'模拟快递',tracking:'TEST026'});await tasks('owner',[0,0,0]);
   console.log('PASS D2.6 DOM + database: merged reviews, stock reservation, proof withdrawal, approval, packing and shipping');
+  const original=await ref();
+  await denied('parcel.receive',original,/仅申请发货/);
+  await rpc('parcel.correct',{...original,tracking:'TEST027',carrier:'模拟快递'});
+  const corrected=await ref();
+  await user('n');await denied('parcel.receive',corrected,/仅申请发货/);
+  assert.equal((await rpc('parcel.pendingReceipt',{user_uid:'m'})).count,0);
+  await user('m');await denied('parcel.receive',original,/物流信息已更新/);
+  await denied('parcel.receive',{...corrected,revision:null},/物流信息已更新/);
+  const stockBefore=await rpc('stock.list'),billsBefore=await rpc('bills.list',{view:'member'},'cl_web_c2');
+  await tasks('member',[1,1,1,1]);
+  await click(one('[data-todo=receive]'));
+  assert.equal(one('#ship-filter').value,'待收货');
+  assert(one('.order-row').open);assert(one('.receive-parcel'));
+  one('.receive-parcel').click();
+  assert.match(one('dialog[open]').textContent,/TEST027/);
+  assert.equal(d.querySelectorAll('dialog[open] .ship-lines li').length,2);
+  await click(one('dialog[open] .quiet'));assert(!receipt);
+  one('.receive-parcel').click();await click(one('dialog[open] .primary'));
+  assert(receipt);assert(!one('.receive-parcel'));assert.match(body(),/暂无待收货/);
+  await click(one('.parcel-list .empty button'));
+  assert.match(body(),/已确认收货/);assert.equal(one('#ship-filter').value,'已完成');
+  const completed=(await rpc('parcel.list',{view:'member'}))[0];
+  assert(completed.received_at);assert.equal(completed.revision,corrected.revision+1);
+  assert.equal((await rpc('parcel.receive',receipt)).received_at,completed.received_at);
+  assert.equal((await rpc('parcel.receive',corrected)).revision,completed.revision);
+  await denied('parcel.receive',{...receipt,id:id()},/操作编号重复/);
+  assert.deepEqual(await rpc('stock.list'),stockBefore);
+  assert.deepEqual(await rpc('bills.list',{view:'member'},'cl_web_c2'),billsBefore);
+  await tasks('member',[1,1,1,0]);
+  await user('o');await tasks('owner',[0,0,0]);await click(one('[data-area=ship]'));
+  assert.match(body(),/已完成/);assert.match(body(),/TEST027/);assert(one('.receipt-time'));
+  assert.doesNotMatch(body(),/更正物流|修改地址|取消发货单/);
+  assert(!one('.receive-parcel'));
+  await denied('parcel.correct',{...await ref(),tracking:'TEST028',carrier:'模拟快递'},/发货单已完成/);
+  console.log('PASS D2.7 DOM + database: owner/member isolation, stale tracking, cancellation, whole parcel, receipt replay, history, no stock or payment changes');
  }finally{w.close();await db.exec('rollback')}
 };

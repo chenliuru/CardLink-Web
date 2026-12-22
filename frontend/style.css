@@ -608,3 +608,14 @@ body:has(.finder[open]){overflow:hidden}
  .stock-tools select,.stock-tools .append-link{font-size:13px;padding:8px}
 }
 @media(max-width:365px){.todo-item .ico{display:none}}
+
+/* D2.7 */
+.todo-list.member-tasks{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ship-cost .receipt-time{color:#14684c;font-weight:600}
+.parcel-list .empty .quiet{color:var(--accent);margin:0}
+@media(max-width:600px){
+ .todo-list.member-tasks{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .member-tasks button.todo-item{flex-direction:row;justify-content:space-between;align-items:center;gap:3px;padding:10px}
+ .member-tasks .todo-item .ico{display:none}
+ .member-tasks .todo-item strong{font-size:21px}
+}

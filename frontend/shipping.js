@@ -284,7 +284,9 @@ async function appendCards(s,refresh){
   expectedCents:total(),...payment,commandId:crypto.randomUUID()});
  await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已提交模拟付款凭证 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'));
 }
-function shipStatus(s){
+function shipStatus(s,view='owner'){
+ if(s.received_at)return '已完成';
+ if(s.state==='SHIPPED'&&view==='member')return '待收货';
  if(s.state!=='OPEN')return {QUOTE:'待设置邮费',PACKED:'已打包',SHIPPED:'已发货',CANCELLED:'已取消'}[s.state];
  return {UNPAID:'待补邮',REJECTED:'补邮未通过',PENDING_REVIEW:'待核款',PAID:'待打包',NO_PAYMENT:'待打包'}[s.bill_status]||'请核对账单';
 }
@@ -334,6 +336,18 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    validate:()=>checks.every(x=>x.checked)?'':'还有未核对的小卡。',confirmLabel:'已核对并打包'});
   if(ok)await save('pack',{ids:checks.map(x=>x.value)},'已打包，可填写快递单号。');
  };
+ const receive=async()=>{
+  const ok=await askDialog({title:'确认收到这个包裹？',
+   message:'请先核对快递单号和全部小卡。确认后整笔发货单将完成，无法撤回。',
+   summary:el('div',{},el('strong',{},s.carrier+' · '+s.tracking),
+    el('p',{},'车主 '+s.owner_name+' · 发货单 '+s.id.slice(0,8)+' · 共 '+s.items.length+' 张'),
+    el('ul',{class:'ship-lines'},s.items.map(x=>el('li',{},shipLine(x))))),
+   confirmLabel:'确认收货'});
+  if(!ok)return;
+  await shipRpc('parcel.receive',{...ref,commandId:crypto.randomUUID()});
+  try{await refresh();tell('已确认收货，可在「我的发货单」查看已完成的订单。');}
+  catch{tell('已确认收货，列表刷新失败，请重新打开「我的发货单」。');}
+ };
  const send=async()=>{
   const correct=state==='SHIPPED';
   const carrier=input('ship-carrier',s.carrier||'','text',{maxlength:50,placeholder:'快递公司'}),tracking=input('ship-tracking',s.tracking||'','text',{maxlength:80,placeholder:'模拟快递单号'});
@@ -369,7 +383,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
  };
  const canCancel=live&&s.bill_status!=='PENDING_REVIEW'&&(owner||state!=='PACKED'&&!hasPaid);
  return el('article',{class:'share-area ship-parcel'},
-  el('div',{class:'car-line'},el('h2',{},(owner?'车员 · '+s.user_name:'车主 · '+s.owner_name)),el('span',{class:'tag'},shipStatus(s))),
+  el('div',{class:'car-line'},el('h2',{},(owner?'车员 · '+s.user_name:'车主 · '+s.owner_name)),el('span',{class:'tag'},shipStatus(s,view))),
   el('p',{class:'bill-meta'},'发货单 '+s.id.slice(0,8)+' · '+formatTime(s.created_at)),
   el('details',{class:'ship-manifest',open:live},el('summary',{},new Set(s.items.map(x=>x.car_id)).size+' 个车次 · '+s.items.length+' 张小卡'),
    el('ul',{class:'ship-lines'},s.items.map(x=>el('li',{},shipLine(x),x.added_at?el('small',{class:'ship-added'},'追加'):null)))),
@@ -377,7 +391,8 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
   s.bill_id?el('div',{class:'car-line ship-price'},el('span',{},'邮费 '+cash(s.postage)+' ＋ 打包费 '+cash(s.material)),el('strong',{},cash(s.postage+s.material))):
    state==='QUOTE'?el('p',{},owner?'先设置合邮计费规则，再为本单出账。':'等待车主设置合邮计费规则。'):null,
   s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason+(hasPaid?'。已收费用请私下处理。':'')):null,
-  state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 发货')):null,
+  state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 已发货'),
+   s.received_at?el('small',{class:'receipt-time'},formatTime(s.received_at)+' 已确认收货'):null):null,
   state!=='CANCELLED'&&shippingCredit(charges)?el('div',{class:'bill-warning'},'移除小卡后有 '+cash(shippingCredit(charges))+' 差额待处理。'+
     (charges.some(x=>x.credit&&x.status==='PENDING_REVIEW')?'待核款凭证按原金额保留，驳回后按新金额重提。':'')+
     (owner?'请在对应补邮单核对并标记处理结果。':'请与车主核对。')+'系统不会自动退款。'):null,
@@ -388,7 +403,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    owner&&state==='QUOTE'?button(settings.rule?'按规则生成补邮单':'设置合邮计费',settings.rule?issue:setShipRules,'primary'):null,
    owner&&state==='OPEN'&&['PAID','NO_PAYMENT'].includes(s.bill_status)?button('核对并打包',pack,'primary'):null,
    owner&&state==='PACKED'?button('登记发货',send,'primary'):null,
-   owner&&state==='SHIPPED'?button('更正物流',send,'quiet'):null,
+   state==='SHIPPED'&&!s.received_at?(owner?button('更正物流',send,'quiet'):button('确认收货',receive,'primary receive-parcel')):null,
    !multiple&&s.bill_id?billAction(charges[0]||{id:s.bill_id,status:s.bill_status},0):null,
    !owner&&s.can_edit_cards&&s.items.length>1?button('移除小卡',()=>removeCards(s,refresh),'quiet'):null,
    state!=='CANCELLED'?button('收件信息',()=>address(false),'quiet'):null,
@@ -444,16 +459,20 @@ async function shippingPage(view='stock',initial='ALL'){
   if(data.length>1||initial!=='ALL'){
    const holder=el('div',{class:'parcel-list'});
    const search=input('ship-search','','search',{placeholder:'昵称、车次、小卡、发货单号或快递单号','aria-label':'搜索发货单'});
-   const filter=select('ship-filter',[['ALL','全部状态'],...Array.from(new Set([...(owner?['待打包','已打包']:[]),...data.map(shipStatus)]),x=>[x,owner&&x==='已打包'?'待发货（已打包）':x])],initial);
+   const filter=select('ship-filter',[['ALL','全部状态'],...Array.from(new Set([...(owner?['待打包','已打包','已完成']:['待收货','已完成']),...data.map(s=>shipStatus(s,view))]),x=>[x,owner&&x==='已打包'?'待发货（已打包）':x])],initial);
    filter.setAttribute('aria-label','筛选发货单');
    const render=()=>{
     current=filter.value;
     const q=search.value.trim().toLowerCase();
-    const shown=data.filter(s=>(filter.value==='ALL'||filter.value===shipStatus(s))&&[s.id,s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
+    const shown=data.filter(s=>(filter.value==='ALL'||filter.value===shipStatus(s,view))&&[s.id,s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
     holder.replaceChildren(...shown.map(s=>orderRow((owner?s.user_name:s.owner_name)+' · '+s.items.length+' 张小卡',
      [s.id.slice(0,8),s.tracking||s.items[0]?.car_title,!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
-     s.bill_id?cash(s.postage+s.material):'',shipStatus(s),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings,refresh))));
-    if(!shown.length)holder.append(el('p',{class:'empty'},'暂无符合条件的发货单。'));
+     s.bill_id?cash(s.postage+s.material):'',shipStatus(s,view),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings,refresh),current==='待收货'&&shown.length===1)));
+    if(!shown.length){
+     const done=!q&&current==='待收货';
+     holder.append(el('div',{class:'empty'},done?'暂无待收货的包裹。':'暂无符合条件的发货单。',
+      done&&data.some(s=>s.received_at)?button('查看已完成的发货单',()=>shippingPage('member','已完成'),'quiet'):null));
+    }
    };
    search.addEventListener('input',render);filter.addEventListener('change',render);render();
    content.push(el('div',{class:'bill-filter'},el('div',{class:'search-field'},icon('find'),search),filter),holder);

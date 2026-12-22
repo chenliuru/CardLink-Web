@@ -39,6 +39,7 @@ async function main(current=false){
   await db.exec('reset role');await db.exec(sql('d2-5-preview'));
   assert.equal((await db.query("select position('notifications.listRole' in pg_get_functiondef('public.cl_web_c24(text,jsonb)'::regprocedure)) as n")).rows[0].n,0);
   await db.exec(sql('d2-5'));await db.exec(sql('d2-5'));await db.exec('set role authenticated');
+  await db.exec('reset role');await db.exec(sql('d2-7-preview'));await db.exec(sql('d2-7'));await db.exec(sql('d2-7'));await db.exec('set role authenticated');
   await require('./d25.cjs')({db,rpc,id,user});
   await require('./d233.cjs')({db,rpc,id,user});
   await require('./d235.cjs')({db,rpc,id,user,c1,c2,rates,recipient,a,b,c});
@@ -133,5 +134,15 @@ async function main(current=false){
   expectedCents:1300,payCents:50,image:'data:image/jpeg;base64,'+Buffer.from('ffd8ffe000104a46494600ffd9','hex').toString('base64')});
  assert.equal(more.pay_cents,50);assert.deepEqual((await list('member')).find(s=>s.id===legacy.id).charges.map(b=>[b.cents,b.status]),[[1250,'UNPAID'],[50,'PENDING_REVIEW']]);
  console.log('PASS D2.2 to D2.3 migration: historical parcels unchanged, open old tariff and separate new payment');
+ const prior=await list('member');
+ await db.exec('reset role');await db.exec(sql('d2-7-preview'));await db.exec('set role authenticated');
+ assert.deepEqual(await list('member'),prior);
+ await db.exec('reset role');await db.exec(sql('d2-7'));await db.exec('set role authenticated');
+ assert.deepEqual(await list('member'),prior.map(x=>({...x,received_at:null})));
+ assert.equal((await rpc('parcel.pendingReceipt')).count,1);
+ await rpc('parcel.receive',{id:sent.id,revision:sent.revision});
+ assert.equal((await rpc('parcel.pendingReceipt')).count,0);
+ assert((await list('member')).find(x=>x.id===sent.id).received_at);
+ console.log('PASS D2.7 preflight rollback, unmodified historical shipments, confirmed pre-upgrade parcel');
 }
 main().then(async()=>{await db.close();db=new PGlite();await main(true)}).catch(e=>{console.error(e.message,e.where,e.detail,e.stack);process.exitCode=1}).finally(()=>db.close());

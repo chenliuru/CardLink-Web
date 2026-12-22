@@ -237,7 +237,7 @@ async function viewingOwnCarAsMember(c){
 }
 function homeTasks(view){
  const owner=view==='owner';
- const bar=el('div',{class:'todo-list','aria-live':'polite'});
+ const bar=el('div',{class:owner?'todo-list':'todo-list member-tasks','aria-live':'polite'});
  function task(key,title,unit,open){
   const value=el('strong',{},'…');
   const item=button([el('span',{},title,icon('go')),el('span',{},value,unit)],open,'todo-item');
@@ -255,6 +255,7 @@ function homeTasks(view){
   task('soon','即将到期','张',()=>shippingPage('stock','SOON'));
  const second=owner?task('send','待发货','个',()=>shippingPage('owner','已打包')):
   task('expired','已到期','张',()=>shippingPage('stock','EXPIRED'));
+ const receive=owner?null:task('receive','待收货','个',()=>shippingPage('member','待收货'));
  const retry=button('部分待办未加载，重试',load,'quiet');
  const box=el('section',{class:'home-tasks','aria-label':'待办事项'},
   el('div',{class:'car-line'},el('h2',{},'待办事项'),owner?null:el('small',{},'即将到期指未来 3 天内'),retry),bar);
@@ -271,7 +272,13 @@ function homeTasks(view){
    first(states.filter(s=>s===(owner?'待打包':'SOON')).length);
    second(states.filter(s=>s===(owner?'已打包':'EXPIRED')).length);
   };
-  await Promise.all([money().catch(()=>failed(bills)),shipping().catch(()=>failed(first,second))]);
+  const receipts=async()=>{
+   const result=await shipRpc('parcel.pendingReceipt');
+   if(!Number.isInteger(result?.count))throw Error('待收货数量加载失败');
+   receive(result.count);
+  };
+  await Promise.all([money().catch(()=>failed(bills)),shipping().catch(()=>failed(first,second)),
+   receive?receipts().catch(()=>failed(receive)):null]);
  }
  // Each request updates only its own panel, even if the user has switched roles.
  void load();
