@@ -680,3 +680,32 @@ body:has(.finder[open]){overflow:hidden}
 .record-number{font-size:13px;color:var(--muted);margin-block:8px}
 .record-number summary{cursor:pointer}
 .record-number small{display:block;user-select:all;margin-top:5px}
+
+/* E1.1 */
+.extra-config,.extra-scope{margin-top:16px;padding:16px;background:#fff;border:1px solid var(--line);border-radius:16px}
+.extra-config>label:first-child,.extra-scope h2{margin-top:0}
+.extra-pair,.extra-split{display:flex;align-items:center;gap:10px}
+.extra-pair>div{min-width:0;flex:1}
+.extra-editor summary,.extra-split summary{cursor:pointer;font-size:14px;color:var(--accent);padding:8px 0}
+.extra-editor .consent,.action-summary .consent{display:flex;gap:10px;align-items:center;margin:0;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
+.extra-editor input[type=checkbox],.action-summary .consent input{margin:0;flex:0 0 18px;width:18px;height:18px;accent-color:var(--accent)}
+.extra-scope>.car-line{font-size:14px;color:var(--accent);margin-top:6px}
+.extra-people{max-height:45vh;overflow:auto}
+.extra-group,.extra-split{border-top:1px solid var(--line);padding:6px 0;overflow-wrap:anywhere}
+.extra-group>.consent small{margin-left:auto;flex-shrink:0}
+.extra-group details{padding-left:28px;font-size:14px}
+.extra-group summary{padding-top:0}
+.extra-split{flex-wrap:wrap;margin-top:6px}
+.extra-split details{flex:1;min-width:0}
+.extra-split small{display:block;font-size:12px;color:var(--muted)}
+.extra-split .extra-share{margin:0;width:40%;max-width:134px;text-align:right;background:#fff;font-size:16px}
+.extra-split .bill-warning{width:100%;padding:5px 10px}
+.extra-total{display:block;text-align:right;font-size:16px;margin-top:10px}
+.extra-actions{display:flex;align-items:center;gap:4px}
+.extra-actions button{font-size:14px;padding:8px 10px;white-space:nowrap;margin:0;width:auto}
+.page-title:has(.extra-actions){flex-wrap:wrap}
+@media(max-width:390px){
+ .extra-actions button{padding-inline:6px;font-size:13px}
+ .extra-config,.extra-scope{padding:12px}
+ .extra-pair select{padding-inline:6px}
+}

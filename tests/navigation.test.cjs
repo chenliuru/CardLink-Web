@@ -36,7 +36,7 @@ function mount({clock=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -485,4 +485,62 @@ test('E1.0.2 a failed publication lookup keeps the orders available without gues
  await click('[data-area=orders]');
  assert.deepEqual(many('#orders-car option').map(n=>n.textContent),['全部车次','wm','wm']);
  assert.equal(many('.order-row').length,2);assert.match(q('.ledger-note').textContent,/重名车次未编号/);
+});
+test('E1.1 owner selects orders, edits a split and confirms a repeat before issuing once',async t=>{
+ const {w,q,many,click,input,text}=mount();t.after(()=>w.close());
+ const rows=[0,1,2].map(i=>({id:'ord'+i,ref:i<2?'first':'other',name:i<2?'星（1）':'星（2）',
+  cards:[i<2?'月':'云'],cost:400,set:i+1,parcels:[]}));
+ const submitted=[];
+ augment(w,{'extra.scope':p=>{assert.equal(p.carId,'car1');return rows;},
+  'extra.preview':p=>{
+   assert.equal(p.method,'card');assert.equal(p.price,101);assert.equal(p.basis,'total');
+   assert.equal(p.claimIds.join(','),'ord0,ord2');
+   return [0,2].map(i=>({...rows[i],cards:1,orders:[rows[i]],prior:i?1:0,suggested:i?50:51}));
+  },'extra.issue':p=>{submitted.push(p);return {count:2,total:101}}});
+ await w.draw('member');await click('[data-area=bill]');assert(!q('.bulk-extra'));
+ await click('[data-role=owner]');await click('.bulk-extra');
+ assert.deepEqual(many('#extra-car option').map(o=>o.textContent),['请选择车次','冬季特典']);
+ const change=(selector,v)=>{const e=q(selector);e.value=v;e.dispatchEvent(new w.Event('change'));};
+ change('#extra-car','car1');await settle();
+ await click('#extra-all');assert.match(text(),/已选 2 人 · 3 张/);
+ await click(many('.extra-order')[1]);assert(q('.extra-person').indeterminate);
+ input('#extra-search','云');assert.equal(many('.extra-group:not([hidden])').length,1);
+ input('#extra-search','');input('#extra-name','国际运费');change('#extra-method','card');change('#extra-basis','total');input('#extra-price','1.01');
+ await click('.extra-editor .primary');assert.equal(many('.extra-share').length,2);
+ assert.match(q('dialog').textContent,/已有 1 笔同名补款/);
+ input('.extra-share','0.50');await click('dialog .primary');assert.match(q('.action-error').textContent,/合计/);
+ input('.extra-split + .extra-split input','0.51');await click('dialog .primary');assert.match(q('.action-error').textContent,/同名补款/);
+ assert.equal(submitted.length,0);await click('#extra-repeat');await click('dialog .primary');await settle();
+ assert.equal(submitted.length,1);assert.equal(submitted[0].amounts.first,50);assert.equal(submitted[0].amounts.other,51);
+ assert(submitted[0].allowRepeat);assert.equal(submitted[0].expected.length,2);
+ assert.match(text(),/已发起 2 笔补款 · ¥1.01/);
+ await click('.extra-editor .primary');assert.equal(q('#bill-search').value,'国际运费');
+});
+test('E1.1 finder, empty scope, manual amounts and cancellation preserve selections',async t=>{
+ const {w,q,click,find,input,text,calls}=mount();t.after(()=>w.close());
+ const order={id:'o',ref:'p',set:1,cards:['星'],name:'甲',cost:440,parcels:[]};
+ let empty=true;
+ augment(w,{'extra.scope':()=>empty?[]:[order],'extra.preview':p=>{
+  assert.equal(p.basis,'manual');return [{...order,cards:1,orders:[order],suggested:0,prior:0}];
+ }});
+ await w.draw('owner');await find('批量补款','批量补款');
+ const choose=async()=>{q('#extra-car').value='car1';q('#extra-car').dispatchEvent(new w.Event('change'));await settle();};
+ await choose();assert.match(text(),/暂无可补款/);assert(!q('.extra-editor button.primary'));
+ empty=false;await choose();await click('.extra-person');input('#extra-name','补卡款');
+ q('#extra-method').value='manual';q('#extra-method').dispatchEvent(new w.Event('change'));
+ assert(q('#extra-price').parentNode.hidden);await click('.extra-editor .primary');
+ input('.extra-share','0.001');await click('dialog .primary');assert.match(q('.action-error').textContent,/两位小数/);
+ input('.extra-share','2.78');assert.match(q('.extra-total').textContent,/¥2.78/);await click('dialog .quiet');await settle();
+ assert(q('.extra-person').checked);assert(!calls.includes('extra.issue'));
+});
+test('E1.1 member reminder opens own allocation details and leaves payment open',async t=>{
+ const {w,q,click,text}=mount();t.after(()=>w.close());
+ let read=false;
+ augment(w,{'notifications.listRole':()=>({rows:read?[]:[{kind:'EXTRA_BILL_CREATED',id:'n',payload:{bill_id:'bill0',label:'国际运费'},created_at:'2026-12-22T00:00:00Z'}]}),
+ 'notifications.read':()=>{read=true;return {ok:true}},
+ 'bills.list':async(p,next)=>[{...(await next())[0],kind:'EXTRA',title:'国际运费',original_cents:2000,
+  events:[{type:'EXTRA_ISSUED',at:'2026-12-22T00:00:00Z',data:{orders:[{cards:['冬'],set:2,cost:300}],method:'card',basis:'total',price:5300,suggested:2100}}]}]});
+ await w.draw('member');await click('.message-open');assert(read);assert.match(text(),/补款明细 · 按张/);
+ assert.match(text(),/第2套 · 冬/);assert.match(text(),/车主调整为 ¥20.00/);assert.match(text(),/上传付款凭证/);
+ assert(!q('.bulk-extra'));await click('[data-area=bill]');assert.match(q('.order-row > summary').textContent,/补款/);
 });

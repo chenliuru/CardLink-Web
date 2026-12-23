@@ -57,6 +57,7 @@ function recordNumber(label,id){
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
 const billEventNames={
+ EXTRA_ISSUED:'发起补款',
  PROOF_WITHDRAWN:'车员撤回凭证',PROOF_REPLACED:'车员更换凭证',BATCH_PROOF_WITHDRAWN:'车员撤回合并凭证',BATCH_PROOF_REPLACED:'车员更换合并凭证',
  BATCH_PROOF_SUBMITTED:'提交合并凭证',BATCH_PROOF_APPROVED:'合并核款通过',BATCH_PROOF_REJECTED:'合并凭证驳回',
  POSTAGE_REMOVED:'移除小卡',POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
@@ -181,6 +182,7 @@ function billCard(b,view,refresh,allowBatch=true){
   b.active_cents!==b.original_cents?el('p',{class:'bill-meta'},shipping?'金额变动详见处理记录':'原账单 '+cash(b.original_cents)+' · 取消记录保留'):null,
   b.confirmed_at?el('p',{class:'bill-meta'},'历史确认 '+cash(b.confirmed_cents)+' · '+formatTime(b.confirmed_at)):null,
   billLines(b.lines||[]),
+  events.some(e=>e.type==='EXTRA_ISSUED'&&e.data?.orders)?extraBreakdown(b):null,
   el('p',{class:'bill-meta'},'付款截止：'+formatTime(b.due_at),b.overdue?el('span',{class:'tag bill-overdue'},'逾期'):null),
   b.instruction?el('p',{class:'description bill-instructions'},'付款说明：'+b.instruction):null,
   b.private_resolution==='PENDING'?el('div',{class:'bill-warning'},shipping?'补邮单有变动，请核对当前金额和原付款记录。系统不会自动退款。':'付款或待核款的订单发生取消，请双方私下处理。系统不会自动退款。'):b.private_resolution==='RESOLVED'?el('span',{class:'tag'},'私下处理完成'):null,
@@ -296,7 +298,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  const refresh=()=>billsPage(view,carId,current,search.value);
  const row=(b,canMerge=false)=>{
   const who=owner?b.member_name:b.owner_name;
-  const summary=[who,b.created_at?formatTime(b.created_at).replace(/:\d\d$/,''):'',b.overdue?'已逾期':billOpen(b)?formatTime(b.due_at).split(' ')[0]+' 截止':'',b.private_resolution==='PENDING'?'待私下处理':''].filter(Boolean).join(' · ');
+  const summary=[who,b.kind==='EXTRA'&&!b.title.includes('补款')?'补款':'',b.created_at?formatTime(b.created_at).replace(/:\d\d$/,''):'',b.overdue?'已逾期':billOpen(b)?formatTime(b.due_at).split(' ')[0]+' 截止':'',b.private_resolution==='PENDING'?'待私下处理':''].filter(Boolean).join(' · ');
   const card=billCard(b,view,refresh,canMerge);
   const item=orderRow(billHeading(b),summary,cash(b.active_cents),
    billStatus[b.status],b.status==='PAID'?'live-tag':billOpen(b)?'bill-overdue':'',card);
@@ -326,7 +328,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
     onClick:()=>choose(active?'ALL':key)},label,n==null?'':' '+n,active?' · 清除':'');
   }));
   const shown=list.filter(b=>{
-   const matches=!q||[b.title,b.car_title,b.owner_name,b.member_name,b.id,b.events?.find(e=>e.data?.parcel_id)?.data.parcel_id,billStatus[b.status],
+   const matches=!q||[b.title,b.kind==='EXTRA'?'补款':'',b.car_title,b.owner_name,b.member_name,b.id,b.events?.find(e=>e.data?.parcel_id)?.data.parcel_id,billStatus[b.status],
     owner&&billOpen(b)?'待收款':'',b.status==='REJECTED'?'已驳回 待付款':'',b.status==='PAID'?'已核款 已付款':'',b.overdue?'已逾期':'',
     b.private_resolution==='PENDING'?'待私下处理':'',...(b.lines||[]).map(l=>l.member)].some(v=>String(v||'').toLowerCase().includes(q));
    const statusMatch=f==='ALL'||f==='OPEN'&&billOpen(b)||f==='ACTIVE'&&billActive(b)||f==='DUE'&&['UNPAID','REJECTED','PENDING_REVIEW'].includes(b.status)||f==='OVERDUE'&&b.overdue||f==='PRIVATE'&&b.private_resolution==='PENDING'||b.status===f;
@@ -377,7 +379,8 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  setMainArea('bill',view);route(carId);
 
  panel(carId?button('‹ 返回车次',()=>detail(carId),'quiet'):null,
-  pageTitle(carId?'车次账单':owner?'核款工作台':'我的账单',refresh,owner?button('设置收款信息',paymentSettingsPage,'quiet'):null),
+  pageTitle(carId?'车次账单':owner?'核款工作台':'我的账单',refresh,owner?el('div',{class:'extra-actions'},
+   button('设置收款信息',paymentSettingsPage,'quiet'),button('批量补款',()=>bulkExtraPage(carId,refresh),'primary bulk-extra')):null),
   el('div',{class:'order-tools'},quick,summary),
   extras,el('div',{class:'bill-filter bill-search-only'},el('div',{class:'search-field'},icon('find'),search)),
   batchBox,holder,merge,el('p',{class:'fine-print'},'仅记录核款结果，不提供线上支付或自动退款。'));
