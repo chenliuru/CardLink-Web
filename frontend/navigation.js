@@ -143,7 +143,7 @@ async function inboxPage(view=preferredRole()){
  panel(pageTitle(roleName(view)+'消息',inboxPage),el('div',{class:'inbox'},homeMessages(feed.rows,true,view),
   el('p',{class:'empty inbox-empty'},icon('check'),'暂无未读消息')));
 }
-function openFinder(ownClaims=false){
+function openFinder(){
  const owner=activeRole==='owner';
  const search=input('find-tool','','search',{placeholder:owner?'试试「锁车」「核款」「打包」':'试试「到货」「合邮」「追加小卡」','aria-label':'搜索功能',autocomplete:'off'});
  const list=el('div',{class:'finder-list'}),heading=el('h2',{},'找功能');
@@ -152,7 +152,7 @@ function openFinder(ownClaims=false){
   el('div',{class:'search-field'},icon('find'),search)),list);
  let cars=null,loading=false,previousQuery='';
  const options=[
-  ...(owner?[]:[['车次','认领自己的车次','购买 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
+  ...(owner?[]:[['车次','认领自己的车次','购买 我创建的 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式 微信 支付宝'),null,'info'],
@@ -236,8 +236,5 @@ function openFinder(ownClaims=false){
  search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.querySelector('.finder-item')?.click();}});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.append(dialog);draw();dialog.showModal();
- if(ownClaims===true&&!owner){
-  return chooseCar('认领自己的车次','self').catch(()=>list.prepend(el('p',{role:'alert'},'车次加载失败，请重试。')));
- }
  search.focus();
 }

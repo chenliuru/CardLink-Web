@@ -787,5 +787,13 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .transfer-fee input{width:100%;min-height:44px;margin:0}
 .transfer-choice label:has(input:disabled){color:var(--muted)}
 
-.page-title>.self-claim{margin-left:auto;width:auto;min-height:44px;padding:8px 12px;background:var(--soft);color:var(--accent);font-weight:600}
-@media(max-width:380px){.page-title>.self-claim{font-size:13px;padding:6px 8px}}
+.created-cars .car-card{grid-template-columns:72px minmax(0,1fr)}
+.claim-link{display:inline-flex;align-items:center;gap:3px;margin-top:5px;font-size:14px;font-weight:600;color:var(--accent)}
+.claim-link .ico{color:inherit;width:14px;height:14px}
+@media(max-width:600px){
+ .created-cars .car-card{grid-template-columns:58px minmax(0,1fr)}
+ .home-layout .section-tabs{gap:4px;justify-content:space-between}
+ .home-layout .section-link{white-space:nowrap}
+ .home-layout .section-tabs:has([data-key=invited]):has([data-key=created]) span{display:none}
+}
+@media(max-width:380px){.home-layout .section-link span{display:none}}

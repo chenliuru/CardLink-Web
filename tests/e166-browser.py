@@ -46,8 +46,14 @@ def own_car():
     page=render('owner',320)
     wait(page,'我创建的车次')
     hit(page,'[data-role=member]')
-    tap(page,'认领自己的车次')
-    hit(page,'.finder-item')
+    wait(page,'去认领')
+    assert page.locator('[data-key=created][aria-current]').count()==1
+    assert page.locator('.created-cars .car-card').count()==2
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    hit(page,'[data-key=joined]')
+    wait(page,'还没有参与的车次')
+    hit(page,'[data-key=created]')
+    page.locator('.car-card').filter(has_text='模拟自购验收').get_by_text('去认领').click()
     wait(page,'选择认领数量')
     page.reload()
     wait(page,'选择认领数量')
@@ -57,14 +63,20 @@ def own_car():
     tap(page,'确认提交')
     wait(page,'认领成功')
     nav(page,'car')
+    hit(page,'[data-key=joined]')
     wait(page,'我创建并参与的')
     assert page.locator('.car-card').count()==1
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    hit(page,'[data-key=created]')
+    assert page.locator('.car-card').count()==2
+    page.locator('.car-card').filter(has_text='另一趟模拟车次').click()
+    wait(page,'选择认领数量')
+    assert not page.locator('[data-key=manage]').count()
     nav(page,'orders')
     wait(page,'1 张有效')
     hit(page,'[data-role=owner]')
     nav(page,'car')
-    hit(page,'.car-card')
+    page.locator('.car-card').filter(has_text='模拟自购验收').click()
     hit(page,'[data-key=manage]')
     page.locator('.lock-set-choice').check()
     tap(page,'锁车并生成账单')
@@ -88,7 +100,7 @@ def own_car():
     hit(page,'[data-role=member]')
     wait(page,'已确认付款')
     assert not errors,errors
-    print('PASS E1.6.7 owner purchases as member, then reviews in owner mode')
+    print('PASS E1.6.8 owner selects among two cars, purchases as member, then reviews in owner mode')
 
 def transfers():
     o,a,b=[render(*s) for s in [('owner',375),('source',390),('target',320)]]
