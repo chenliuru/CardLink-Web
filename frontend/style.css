@@ -647,6 +647,7 @@ body:has(.finder[open]){overflow:hidden}
 .ledger-lines{margin-top:10px}
 .ledger-actions{justify-content:flex-start;flex-wrap:wrap;gap:6px}
 .ledger-actions button{background:var(--soft);padding:7px 10px;font-size:14px}
+.ledger-actions button.primary{background:var(--accent);color:#fff;margin-top:0}
 .board-hint{border-radius:10px;padding:10px 14px;color:#86520c;background:#fff4d9;font-size:14px}
 @media(min-width:821px) and (max-width:1060px){
  .has-nav .main-nav .ico{display:none}

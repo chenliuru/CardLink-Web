@@ -1,6 +1,6 @@
 # CardLink Web 版本和提交
 
-2026-12-23，E1.6 转位试用版已从 [PR #16](https://github.com/chenliuru/CardLink-Web/pull/16) 的合并提交 [bc905421](https://github.com/chenliuru/CardLink-Web/commit/bc90542181da5b4f26d6d461618efa3a52fe8088) 发布至原 /web-c2/，托管版本 cardlink-web-c24-040。E1.6a/b 两段数据库预演与迁移、权限及 17 个文件部署核对通过，139 项自动测试及集成回归通过。用户已开始内测。E1.6.1 邀请链接展示及复制修复待发布，仅前端，无数据库迁移。详见 [转位管理](WEB_E1.6_转位管理.md)。
+2026-12-23，E1.6 转位试用版已从 [PR #16](https://github.com/chenliuru/CardLink-Web/pull/16) 的合并提交 [bc905421](https://github.com/chenliuru/CardLink-Web/commit/bc90542181da5b4f26d6d461618efa3a52fe8088) 发布至原 /web-c2/，托管版本 cardlink-web-c24-040。E1.6a/b 两段数据库预演与迁移、权限及 17 个文件部署核对通过，139 项自动测试及集成回归通过。用户已开始内测。E1.6.1 邀请链接展示及复制修复已从 [PR #17](https://github.com/chenliuru/CardLink-Web/pull/17) 发布（57845880，托管版本 cardlink-web-c24-041，2026-12-23 22:59），17 个静态文件上传成功，线上版本及资源核验通过。E1.6.2 审核按钮对比度修复待发布，仅前端，无数据库迁移。详见 [转位管理](WEB_E1.6_转位管理.md)。
 
 2026-12-23，E1.5 Excel 导出中心和业务页快捷导出已从 [PR #14](https://github.com/chenliuru/CardLink-Web/pull/14) 的合并提交 [a9574648](https://github.com/chenliuru/CardLink-Web/commit/a957464878e9937ee6227f41a653c4c6cf52377f) 发布至原 `/web-c2/`。托管版本 `cardlink-web-c24-039`，上一版为 E1.3 `cardlink-web-c24-038`。只读接口预演、安装、权限和函数正文核对通过。136 项测试及集成回归通过。原网址已显示 E1.5，三个导出脚本的版本参数正确。双账号、手机和 Excel/WPS 验收待完成。[开发与验收](WEB_E1.5_Excel导出.md)
 
