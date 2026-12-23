@@ -242,7 +242,7 @@ async function removeCards(s,refresh){
   if(!delta)return;
   const open=s.charges.filter(x=>['UNPAID','REJECTED'].includes(x.status)).reduce((sum,x)=>sum+x.cents,0);
   if(open)preview.append(el('small',{},'未付金额减少 '+cash(Math.min(delta,open))+'。'));
-  if(delta>open)preview.append(el('small',{},'保留原凭证，新增 '+cash(delta-open)+' 差额待核对。系统不会自动退款。'));
+  if(delta>open)preview.append(el('small',{},'保留原凭证，本次新增可抵扣金额 '+cash(delta-open)+'。系统不会自动退款。'));
  };
  checks.forEach(c=>c.addEventListener('change',update));update();
  const ok=await askDialog({title:'移除小卡',message:'选择要放回囤货的小卡。到货时间和囤货期限保留，打包前还能重新追加。',
@@ -272,7 +272,7 @@ async function appendCards(s,refresh){
   const delta=extra(),offset=delta-due();
   preview.append(el('p',{},'包裹合计 '+cash(s.postage+s.material)+' → '+cash(total())),
    el('small',{},'邮费 '+cash(s.postage)+' 不变，新增打包费 '+cash(delta)+'。'));
-  if(offset)preview.append(el('small',{},'抵扣本单尚未处理的差额 '+cash(offset)+'。'));
+  if(offset)preview.append(el('small',{},'抵扣本单差额 '+cash(offset)+'。'));
   preview.append(el('div',{class:'car-line'},el('span',{},due()?'本次模拟支付':'本次无需付款'),el('strong',{},cash(due()))));
   shipPayLabel(preview,'确认追加',due());
  }
@@ -409,7 +409,7 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
    await save('edit',form.read(),'收件信息已更新。');
  };
  const cancel=async()=>{
-  const reason=await askDialog({title:'取消发货单',message:'本单 '+s.items.length+' 张将回到可申请清单。未支付的补邮单会取消，已支付的费用需双方私下处理。',reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true,validate:()=>dReasonTooLong()});
+  const reason=await askDialog({title:'取消发货单',message:'本单 '+s.items.length+' 张将回到可申请清单。未支付的补邮单会取消，已付款记录会保留，系统不会自动退款。',reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true,validate:()=>dReasonTooLong()});
   function dReasonTooLong(){return document.getElementById('action-reason')?.value.trim().length>200?'取消原因请控制在 200 字内。':'';}
   if(reason)await save('cancel',{reason},'发货单已取消，小卡已恢复为可申请。');
  };
@@ -477,12 +477,11 @@ function parcelCard(s,view,settings,refresh=()=>shippingPage(view)){
   shipMaterialList(s),
   s.bill_id?el('div',{class:'car-line ship-price'},el('span',{},'邮费 '+cash(s.postage)+' ＋ 打包费 '+cash(s.material)),el('strong',{},cash(s.postage+s.material))):
    state==='QUOTE'?el('p',{},owner?'先设置合邮计费规则，再为本单出账。':'等待车主设置合邮计费规则。'):null,
-  s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason+(hasPaid?'。已收费用请私下处理。':'')):null,
+  s.cancel_reason?el('p',{},'取消原因：'+s.cancel_reason):null,
   state==='SHIPPED'?el('div',{class:'ship-cost'},el('strong',{},s.carrier+' · '+s.tracking),el('small',{},formatTime(s.shipped_at)+' 已发货'),
    s.received_at?el('small',{class:'receipt-time'},formatTime(s.received_at)+' 已确认收货'):null):null,
-  state!=='CANCELLED'&&shippingCredit(charges)?el('div',{class:'bill-warning'},'移除小卡后有 '+cash(shippingCredit(charges))+' 差额待处理。'+
-    (charges.some(x=>x.credit&&x.status==='PENDING_REVIEW')?'待核款凭证按原金额保留，驳回后按新金额重提。':'')+
-    (owner?'请在对应补邮单核对并标记处理结果。':'请与车主核对。')+'系统不会自动退款。'):null,
+  state==='OPEN'&&shippingCredit(charges)?el('p',{class:'bill-meta ship-credit'},'追加小卡时，本单可抵扣 '+cash(shippingCredit(charges))+'。'+
+    (charges.some(x=>x.credit&&x.status==='PENDING_REVIEW')?'待核款凭证按原金额保留，驳回后按新金额重提。':'')):null,
   recordNumber('发货单编号',s.id),
   multiple?el('div',{class:'ship-charges'},charges.map(billAction)):null,
   !owner&&s.addable?.length?el('div',{class:'ship-offer'},el('strong',{},'还有 '+s.addable.length+' 张可一起寄'),

@@ -12,7 +12,7 @@ test('C1 bill authorization does not follow invitation access and preserves canc
 test('C1 UI metrics exclude cancelled liabilities and distinguish historical confirmation',()=>{
  const ctx=vm.createContext({});vm.runInContext(billing,ctx);
  const bills=[{status:'PAID',active_cents:600,confirmed_cents:1200,private_resolution:'PENDING'},{status:'UNPAID',active_cents:400},{status:'CANCELLED',active_cents:0},{status:'NO_PAYMENT',active_cents:0},{status:'PENDING_REVIEW',active_cents:200}];
- assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("billTotals(bills)",Object.assign(ctx,{bills})))),{due:600,confirmed:1200,active:1200,pending:1});
+ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("billTotals(bills)",Object.assign(ctx,{bills})))),{due:600,confirmed:1200,active:1200});
 });
 test('C1 client retains car detail and adds role scoped bill pages without payment provider',()=>{
  const nav=read('frontend/navigation.js');

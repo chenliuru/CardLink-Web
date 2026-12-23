@@ -317,7 +317,7 @@ test('E1.0 orders group by account, per-card filters, bills and receipts, histor
  const rows=[
   {...base,id:'alpha',person_ref:'p1',cards:[paid,{name:'云',stage:'WAITING',cents:1000,bill_id:'bill0',bill_status:'UNPAID'}]},
   {...base,id:'beta',person_ref:'p2',cards:[{name:'海',stage:'OPEN',cents:3000}]},
-  {...base,id:'past',person_ref:'p2',status:'CANCELLED',cancel_reason:'CUTOFF',cards:[{...paid,stage:'HISTORY'}]}];
+  {...base,id:'past',person_ref:'p2',status:'CANCELLED',cancel_reason:'CUTOFF',cards:[{...paid,stage:'HISTORY',resolution:'PENDING'}]}];
  const seen=[];
  augment(w,{'orders.list':({view})=>{seen.push(view);return view==='member'?rows.slice(0,1):rows}});
  await w.draw('member');await click('[data-area=orders]');assert.equal(q('h1').textContent,'我的小卡');
@@ -327,7 +327,7 @@ test('E1.0 orders group by account, per-card filters, bills and receipts, histor
  assert.match(text(),/同名 · p1/);assert.match(text(),/同名 · p2/);
  assert.deepEqual(many('.ledger-summary strong').map(n=>n.textContent.replace(/[^0-9.]/g,'')),['3','30.00','20.00','10.00']);
  const change=v=>{const f=q('#orders-status');f.value=v;f.dispatchEvent(new w.Event('change'))};
- change('HISTORY');assert.match(text(),/截车取消/);assert(q('.ledger-summary').hidden);
+ change('HISTORY');assert.match(text(),/截车取消/);assert.doesNotMatch(text(),/私下处理/);assert(q('.ledger-summary').hidden);
  change('ACTIVE');input('#orders-search','云');assert.equal(many('.order-row').length,1);assert.equal(q('.ledger-summary strong').textContent,'1 张');
  assert.deepEqual(seen,['member','owner']);
  await click('[data-role=member]');await click('.order-row summary');
@@ -384,12 +384,13 @@ test('E1.0.1 four billing tabs, conditional alerts, refresh and search of resolv
  }});
  await w.draw('owner');await click('[data-area=bill]');
  assert(!q('#bill-filter'));assert.deepEqual(many('.order-tools .section-link').map(b=>b.firstChild.textContent),['全部','待收款','待核款','已核款']);
- assert.equal(many('.bill-notices button').length,2);
+ assert.equal(many('.bill-notices button').length,1);
  await click('[data-bill-focus=OVERDUE]');assert.equal(many('.order-row').length,1);
  await click('.page-title .icon-only');assert(q('[data-bill-focus=OVERDUE][aria-pressed=true]'));
- await click('[data-bill-focus=OVERDUE]');await click('[data-bill-focus=PRIVATE]');
+ await click('[data-bill-focus=OVERDUE]');assert(!q('[data-bill-focus=PRIVATE]'));
+ input('#bill-search','已取消');
  assert.equal(many('.order-row').length,1);assert.match(q('.order-row').textContent,/已取消/);
- await click('[data-key=OPEN]');assert.equal(many('.order-row').length,2);
+ input('#bill-search','');await click('[data-key=OPEN]');assert.equal(many('.order-row').length,2);
  input('#bill-search','驳回');assert.equal(many('.order-row').length,1);
  input('#bill-search','');await click('.summary-fold summary');await click(many('.bill-metric')[1]);
  assert.equal(many('.order-row').length,3);await click('[data-bill-focus=DUE]');
@@ -599,4 +600,29 @@ test('E1.2 empty owner follow-up never offers an active send',async t=>{
  augment(w,{'bills.list':()=>[],'follow.list':()=>[]});
  await w.draw('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'0');
  await click('[data-todo=collect]');assert.match(text(),/没有需要跟进/);assert(q('.follow-send').hidden);
+});
+
+test('E1.2.1 cancelled paid postage keeps history and proof without a private task in either role',async t=>{
+ const {w,q,many,click,input,text,calls}=mount();t.after(()=>w.close());
+ const at='2026-01-15T03:00:00Z';
+ augment(w,{'bills.list':async(p,next)=>{
+  const bill=(await next())[3];
+  return [{...bill,kind:'SHIPPING',title:'合邮补邮',private_resolution:'PENDING',
+   original_cents:700,active_cents:700,confirmed_cents:700,confirmed_at:at,
+   proofs:[{status:'APPROVED',submitted_cents:700,created_at:at}],
+   events:[{type:'POSTAGE_CANCELLED',at,data:{parcel_id:'parcel0'}}]}];
+ }});
+ for(const role of ['member','owner']){
+  await w.draw(role);await click('[data-area=bill]');
+  assert.equal(many('.bill-metric').length,3);
+  assert.equal(many('.bill-metric strong')[1].textContent,'¥0.00');
+  assert(q('.bill-notices').hidden);
+  assert.match(q('.order-row summary').textContent,/已确认付款/);
+  await click('.order-row summary');
+  for(const value of ['历史确认 ¥7.00','查看凭证','发货单已取消','查看发货单'])assert(q('.bill-card').textContent.includes(value),value);
+  assert.doesNotMatch(text(),/私下处理|补邮单有变动|上传付款凭证|标记处理/);
+  input('#bill-search','待私下处理');assert.equal(many('.order-row').length,0);
+  input('#bill-search','合邮补邮');assert.equal(many('.order-row').length,1);
+ }
+ assert(!calls.some(op=>/resolve|adjustment/.test(op)));
 });

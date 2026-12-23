@@ -139,6 +139,7 @@ module.exports=async function d2UI(user,rpc,arrive,remove=false,custom=false){
    await click('确认移除');await until(()=>!w.busy());
    assert.match(q('.ship-manifest').textContent,/2 张小卡/);
    assert.match(q('.ship-price').textContent,/¥13.00/);
+   assert.match(q('.ship-credit').textContent,/本单可抵扣 ¥0\.50/);
    await click('我的囤货');assert(q('.ship-stock input[value="'+checks[2].value+'"]'));
    await click('我的发货单');
   }
@@ -169,14 +170,16 @@ module.exports=async function d2UI(user,rpc,arrive,remove=false,custom=false){
    assert.doesNotMatch(q('.ship-actions').textContent,/移除小卡/);
    await user('m');await w.draw('member');
    await click('移除小卡');q('dialog .ship-stock input').click();
-   assert.match(q('.ship-reprice').textContent,/0.50 差额待核对/);
+   assert.match(q('.ship-reprice').textContent,/本次新增可抵扣金额 ¥0\.50/);
    await click('确认移除');await until(()=>!w.busy());
    assert.doesNotMatch(q('.ship-actions').textContent,/移除小卡/);
-   assert.match(q('.bill-warning').textContent,/差额待处理/);
+   assert.match(q('.ship-credit').textContent,/本单可抵扣 ¥1\.00/);
+   assert.doesNotMatch(q('.ship-parcel').textContent,/私下处理|差额待处理|标记处理/);
    await click('追加小卡');q('dialog .ship-stock input').click();
    assert.match(q('.ship-reprice').textContent,/抵扣.*¥0.50/);
    await click('确认追加');await until(()=>!w.busy());
    assert(q('.ship-charges'));
+   assert.match(q('.ship-credit').textContent,/本单可抵扣 ¥0\.50/);
    await user('o');await w.draw('owner');
   }
   await click('核对并打包');
