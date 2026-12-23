@@ -57,11 +57,12 @@ function recordNumber(label,id){
 }
 const billStatus={UNPAID:'待付款',PENDING_REVIEW:'待核款',PAID:'已确认付款',REJECTED:'核款未通过',CANCELLED:'已取消',NO_PAYMENT:'无需付款'};
 const billEventNames={
- EXTRA_ISSUED:'发起补款',
+ PAYMENT_REMINDER:'发送付款提醒',EXTRA_ISSUED:'发起补款',
  PROOF_WITHDRAWN:'车员撤回凭证',PROOF_REPLACED:'车员更换凭证',BATCH_PROOF_WITHDRAWN:'车员撤回合并凭证',BATCH_PROOF_REPLACED:'车员更换合并凭证',
  BATCH_PROOF_SUBMITTED:'提交合并凭证',BATCH_PROOF_APPROVED:'合并核款通过',BATCH_PROOF_REJECTED:'合并凭证驳回',
  POSTAGE_REMOVED:'移除小卡',POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'私下处理完成',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
+const billFollowable=b=>billOpen(b)&&b.active_cents>0&&b.private_resolution!=='PENDING';
 const billActive=b=>['UNPAID','REJECTED','PENDING_REVIEW','PAID'].includes(b.status);
 const billTotals=bills=>({
  due:bills.filter(b=>billOpen(b)||b.status==='PENDING_REVIEW').reduce((s,b)=>s+Number(b.active_cents),0),
@@ -263,20 +264,26 @@ function messageBatch(n,bills,batches){
  const withdrawn=items.some(b=>b.events?.some(e=>e.type==='BATCH_PROOF_WITHDRAWN'&&e.data?.previous_id===id));
  return {batch,items,withdrawn};
 }
-async function messageBillPage(n,view){
+async function messageBillPage(n,view,back=null){
+ const reminder=n.kind==='PAYMENT_REMINDER';
  const grouped=n.kind.startsWith('BATCH_');
  const [bills,batches]=await Promise.all([billRpc('bills.list',{view}),grouped&&view==='owner'?c24Rpc('batch.list'):[]]);
- const {batch,items,withdrawn}=grouped?messageBatch(n,bills,batches):{items:bills.filter(b=>b.id===n.payload.bill_id)};
+ const {batch,items,withdrawn}=grouped?messageBatch(n,bills,batches):{items:bills.filter(b=>reminder?n.payload.bill_ids.includes(b.id)&&billFollowable(b):b.id===n.payload.bill_id)};
+ if(reminder&&!items.length){
+  setMainArea('bill',view);
+  return messageDetail('付款提醒','全部账单',()=>billsPage(view),()=>messageBillPage(n,view),
+   el('p',{class:'empty'},'这些账单已处理或已变动，无需按这条消息付款。'));
+ }
  if(!items.length&&!batch)throw Error('找不到对应的账单，或你已无权查看。');
- const refresh=()=>messageBillPage(n,view);
- const allowBatch=grouped&&items.filter(b=>b.kind!=='SHIPPING'&&billOpen(b)).length>1;
+ const refresh=()=>messageBillPage(n,view,back);
+ const allowBatch=(grouped||reminder)&&items.filter(b=>b.kind!=='SHIPPING'&&billOpen(b)).length>1;
  const holder=el('div',{class:'bill-list'},
   withdrawn||n.kind==='BATCH_PROOF_WITHDRAWN'?el('p',{class:'status'},'这份合并凭证已撤回，以下是关联账单的当前状态。'):null,
   batch?batchCard(batch,refresh):null,items.map(b=>billCard(b,view,refresh,allowBatch)));
  if(holder.querySelectorAll('.batch-bill-choice').length>=2)
   holder.append(button('合并付款',()=>submitBatch(items,refresh,holder),'primary'));
- const title=grouped?'合并付款详情':items[0].kind==='SHIPPING'?'合邮补邮单':'账单详情';
- setMainArea('bill',view);messageDetail(title,'全部账单',()=>billsPage(view),refresh,holder);
+ const title=reminder?'付款提醒':grouped?'合并付款详情':items[0].kind==='SHIPPING'?'合邮补邮单':'账单详情';
+ setMainArea('bill',view);messageDetail(title,back?'返回跟进':'全部账单',back||(()=>billsPage(view)),refresh,holder);
 }
 function orderRow(head,sub,amount,status,style,body,open=false){
  return el('details',{class:'order-row',open},el('summary',{},
@@ -315,6 +322,11 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  const quick=sectionTabs([['ALL','全部',list.length],['OPEN',owner?'待收款':'待付款',list.filter(billOpen).length],
   ['PENDING_REVIEW','待核款',queue.count],['PAID',owner?'已核款':'已付款',null]],initial,choose,'按账单状态查看');
  const extras=el('div',{class:'bill-notices','aria-label':'其他账单筛选'});
+ let matched=[];
+ const follow=owner?button('批量催款 · 跟进待收款',()=>followPage(carId,refresh,{
+  status:current==='OVERDUE'?'late':'all',
+  scope:search.value.trim()?matched.map(b=>b.id):null
+ }),'quiet follow-entry'):null;
  const secondary=[['OVERDUE','已逾期',list.filter(b=>b.overdue).length],
   ['PRIVATE','待私下处理',list.filter(b=>b.private_resolution==='PENDING').length],
   ['ACTIVE','有效账单'],['DUE',owner?'待收款和待核款':'待付款和待核款']];
@@ -334,6 +346,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
    const statusMatch=f==='ALL'||f==='OPEN'&&billOpen(b)||f==='ACTIVE'&&billActive(b)||f==='DUE'&&['UNPAID','REJECTED','PENDING_REVIEW'].includes(b.status)||f==='OVERDUE'&&b.overdue||f==='PRIVATE'&&b.private_resolution==='PENDING'||b.status===f;
    return matches&&statusMatch;
   });
+  if(follow){matched=shown.filter(billFollowable);follow.hidden=!matched.length;}
   for(const tab of quick.children){
    if(tab.dataset.key===f)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
   }
@@ -382,6 +395,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
   pageTitle(carId?'车次账单':owner?'核款工作台':'我的账单',refresh,owner?el('div',{class:'extra-actions'},
    button('设置收款信息',paymentSettingsPage,'quiet'),button('批量补款',()=>bulkExtraPage(carId,refresh),'primary bulk-extra')):null),
   el('div',{class:'order-tools'},quick,summary),
+  follow,
   extras,el('div',{class:'bill-filter bill-search-only'},el('div',{class:'search-field'},icon('find'),search)),
   batchBox,holder,merge,el('p',{class:'fine-print'},'仅记录核款结果，不提供线上支付或自动退款。'));
  render();
