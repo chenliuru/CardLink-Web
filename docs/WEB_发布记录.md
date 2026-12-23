@@ -1,6 +1,6 @@
 # CardLink Web 版本和提交
 
-E1.5 开发版：Excel 统一导出中心及业务页快捷导出，11 / 7 类工作表。只读 RPC 增量、预演和测试随代码保存。未发布，原 E1.3 托管不变。[开发与验收](WEB_E1.5_Excel导出.md)
+2026-12-23，E1.5 Excel 导出中心和业务页快捷导出已从 [PR #14](https://github.com/chenliuru/CardLink-Web/pull/14) 的合并提交 [a9574648](https://github.com/chenliuru/CardLink-Web/commit/a957464878e9937ee6227f41a653c4c6cf52377f) 发布至原 `/web-c2/`。托管版本 `cardlink-web-c24-039`，上一版为 E1.3 `cardlink-web-c24-038`。只读接口预演、安装、权限和函数正文核对通过。136 项测试及集成回归通过。原网址已显示 E1.5，三个导出脚本的版本参数正确。双账号、手机和 Excel/WPS 验收待完成。[开发与验收](WEB_E1.5_Excel导出.md)
 
 E1.3 多张收款码支持车主批量添加、命名、单张更换或移除，以及车员按名称切换。需先预演、升级收款设置及接口，再更新原 `/web-c2/`。上一版 E1.2.1 已从 [PR #12](https://github.com/chenliuru/CardLink-Web/pull/12) 发布至 `cardlink-web-c24-037`。仅使用模拟图片、地址和付款。[说明与验收](WEB_C2_开发记录.md#e13-多张收款码)
 
