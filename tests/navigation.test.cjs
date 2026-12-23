@@ -36,7 +36,7 @@ function mount({clock=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','extra.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -155,7 +155,7 @@ test('D2.6 owner counts reviews per proof and parcels per action, filtering unch
   }
  });
  await w.draw('owner');await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','2','1']);
  await click('[data-todo=review]');assert.equal(q('.order-tools [aria-current]').dataset.key,'PENDING_REVIEW');
  assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
  await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
@@ -193,7 +193,7 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  await w.draw('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
  fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
- assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','1','0']);
+ assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','2','1','0']);
 });
 test('D3.1 due alerts appear without reloading, do not resurface across roles or replace forms',async t=>{
  const {w,q,click}=mount();t.after(()=>w.close());
@@ -543,4 +543,60 @@ test('E1.1 member reminder opens own allocation details and leaves payment open'
  await w.draw('member');await click('.message-open');assert(read);assert.match(text(),/补款明细 · 按张/);
  assert.match(text(),/第2套 · 冬/);assert.match(text(),/车主调整为 ¥20.00/);assert.match(text(),/上传付款凭证/);
  assert(!q('.bulk-extra'));await click('[data-area=bill]');assert.match(q('.order-row > summary').textContent,/补款/);
+});
+test('E1.2 owner follow-up selects visible unpaid bills, previews and reports skipped bills',async t=>{
+ const {w,q,many,text,input,click,find}=mount();t.after(()=>w.close());
+ const rows=['CARD','EXTRA','SHIPPING'].map((kind,i)=>({kind,id:'bill'+i,ref:i===2?'b':'a',
+  name:i===2?'星（2）':'星（1）',car:i===1?'夏日':'冬季',car_id:i===1?'summer':'winter',published:'2026-06-01',
+  title:['原卡款','国际运费','合邮补邮 · deadbeef'][i],active_cents:100*(i+1),due_at:'2026-07-05T00:00:00Z',
+  status:i===1?'REJECTED':'UNPAID',overdue:i===1,updated_at:'2026-07-01T00:00:00Z',
+  last_sent:i===2?'2026-07-01T00:00:00Z':null,reminded:i===2}));
+ const writes=[];
+ augment(w,{'follow.list':()=>rows,'follow.send':p=>{
+  writes.push(p);rows[0].reminded=true;rows[0].last_sent='2026-07-03T00:00:00Z';rows.splice(1,1);
+  return {count:1,people:1,total:100,skipped:1};
+ }});
+ const change=(sel,v)=>{q(sel).value=v;q(sel).dispatchEvent(new w.Event('change'));};
+ await w.draw('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'2');
+ await click('[data-todo=collect]');assert.match(text(),/2 人 · 3 笔待收款/);
+ assert.match(text(),/今日已提醒/);assert.doesNotMatch(text(),/deadbeef/);
+ assert.equal(many('.follow-person-box').length,2);assert(many('.follow-person')[1].disabled);
+ await click('#follow-all');assert.equal(many('.follow-item:checked').length,2);
+ change('#follow-kind','EXTRA');assert.equal(many('.follow-item').length,1);assert(q('.follow-send').disabled);
+ assert.match(text(),/凭证已驳回/);change('#follow-kind','');change('#follow-car','winter');assert.equal(many('.follow-item').length,2);
+ await click('[data-key=late]');assert.match(text(),/当前筛选下没有/);change('#follow-car','');
+ assert.equal(many('.follow-item').length,1);await click('[data-key=all]');input('#follow-search','国际运费');
+ assert.equal(many('.follow-item').length,1);input('#follow-search','');
+ await click('.follow-person');await click('.follow-send');
+ assert.match(q('dialog').textContent,/1 人 · 2 笔 · ¥3.00/);assert.doesNotMatch(q('dialog').textContent,/合邮补邮/);
+ await click('dialog .quiet');await settle();assert.equal(writes.length,0);
+ await click('.follow-send');await click('dialog .primary');await settle();
+ assert.equal(writes.length,1);assert.equal(writes[0].items.map(b=>b.id).join(','),'bill0,bill1');
+ assert.match(text(),/已提醒 1 人 · 1 笔 · ¥1.00，跳过 1 笔/);assert(q('.follow-send').hidden);
+ await click('.follow-flags button');assert.match(text(),/返回跟进/);
+ await click(many('.panel button').find(b=>b.textContent==='返回跟进'));
+ await click('[data-area=bill]');assert(!q('.follow-entry').hidden);
+ await click('[data-key=PAID]');assert(q('.follow-entry').hidden);await click('[data-key=ALL]');
+ input('#bill-search','卡款0');await click('.follow-entry');assert.equal(many('.follow-item').length,1);
+ await find('批量催款','批量催款');
+ assert.match(text(),/待收款跟进/);await click('[data-role=member]');assert(!q('.follow-entry'));assert(!q('[data-todo=collect]'));
+});
+test('E1.2 reminder deep links keep the open subset, support payment and handle stale notices',async t=>{
+ const {w,q,many,text,click}=mount();t.after(()=>w.close());
+ let read=0,done=false;
+ augment(w,{'notifications.listRole':()=>({rows:[{kind:'PAYMENT_REMINDER',id:'notice',created_at:'2026-07-01',
+  payload:{label:'车主乙',bill_ids:['bill0','bill1','bill2','bill3']}}]}),
+  'notifications.read':p=>{assert.equal(p.view,'member');read++;return {ok:true}},
+  'bills.list':async(p,next)=>(await next()).map(b=>({...b,status:done?'PAID':b.status}))});
+ await w.draw('member');await click('.message-open');
+ assert.equal(read,1);assert.match(text(),/付款提醒/);assert.doesNotMatch(text(),/卡款1|卡款3/);
+ assert.equal(many('.batch-bill-choice').length,2);assert.match(text(),/合并付款/);
+ done=true;await w.draw('member');await click('.message-open');assert.match(text(),/无需按这条消息付款/);
+ assert(!q('.bill-card'));assert.equal(read,2);
+});
+test('E1.2 empty owner follow-up never offers an active send',async t=>{
+ const {w,q,text,click}=mount();t.after(()=>w.close());
+ augment(w,{'bills.list':()=>[],'follow.list':()=>[]});
+ await w.draw('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'0');
+ await click('[data-todo=collect]');assert.match(text(),/没有需要跟进/);assert(q('.follow-send').hidden);
 });

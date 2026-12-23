@@ -191,12 +191,14 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 const notificationNames={
+ PAYMENT_REMINDER:'车主提醒你查看待付款账单',
  CUTOFF_CANCELLED:'已截车，未成车的认领已取消',
  STOCK_SOON:'囤货将在 3 天内到期',STOCK_EXPIRED:'囤货已到期',BILL_OVERDUE:'账单已逾期，请模拟付款',
  PROOF_REPLACED:'车员已更换付款凭证，请核对新截图',PROOF_WITHDRAWN:'车员已撤回付款凭证',BATCH_PROOF_REPLACED:'车员已更换合并付款凭证，请核对新截图',BATCH_PROOF_WITHDRAWN:'车员已撤回合并付款凭证',SHIP_APPEND:'车员已追加小卡，请核对最新打包清单',SHIP_REMOVE:'车员已移除部分小卡，请核对最新打包清单',SHIP_REQUEST:'收到新的合邮申请',SHIP_EDIT:'收件信息已更新',SHIP_FEE:'补邮单已生成',SHIP_PACKED:'包裹已打包',SHIP_CANCEL:'发货单已取消',SHIP_SENT:'包裹已发货',SHIP_RECEIVED:'车员已确认收货',SHIP_CORRECTED:'快递单号已更正',BATCH_PROOF_SUBMITTED:'有新的合并付款待核款',BATCH_PROOF_APPROVED:'合并付款已通过',BATCH_PROOF_REJECTED:'合并付款已驳回',EXTRA_BILL_CREATED:'你收到一笔补款账单'};
 function messageTarget(n){
  const p=n.payload||{};
  if(!Object.hasOwn(notificationNames,n.kind))return null;
+ if(n.kind==='PAYMENT_REMINDER')return p.bill_ids?.length?'bill':null;
  if(n.kind==='CUTOFF_CANCELLED')return p.claim_id?'order':null;
  if(n.kind.startsWith('STOCK_'))return p.arrival_id?'stock':null;
  if(n.kind.startsWith('SHIP_'))return p.parcel_id?'parcel':null;
@@ -356,7 +358,7 @@ async function viewingOwnCarAsMember(c){
 }
 function homeTasks(view){
  const owner=view==='owner';
- const bar=el('div',{class:owner?'todo-list':'todo-list member-tasks','aria-live':'polite'});
+ const bar=el('div',{class:'todo-list four-tasks','aria-live':'polite'});
  function task(key,title,unit,open){
   const value=el('strong',{},'…');
   const item=button([el('span',{},title,icon('go')),el('span',{},value,unit)],open,'todo-item');
@@ -370,6 +372,7 @@ function homeTasks(view){
  }
  const bills=owner?task('review','待核款','笔',()=>billsPage('owner',null,'PENDING_REVIEW')):
   task('pay','待付款','笔',()=>billsPage('member',null,'OPEN'));
+ const collect=owner?task('collect','待收款','笔',()=>followPage()):null;
  const first=owner?task('pack','待打包','个',()=>shippingPage('owner','待打包')):
   task('soon','即将到期','张',()=>shippingPage('stock','SOON'));
  const second=owner?task('send','待发货','个',()=>shippingPage('owner','已打包')):
@@ -383,6 +386,7 @@ function homeTasks(view){
   const failed=(...fields)=>{fields.forEach(show=>show(null));retry.hidden=false;};
   const money=async()=>{
    const [items,batches]=await Promise.all([billRpc('bills.list',{view}),owner?c24Rpc('batch.list'):[]]);
+   if(collect)collect(items.filter(billFollowable).length);
    bills(owner?reviewQueue(items,batches).count:items.filter(billOpen).length);
   };
   const shipping=async()=>{
@@ -396,7 +400,7 @@ function homeTasks(view){
    if(!Number.isInteger(result?.count))throw Error('待收货数量加载失败');
    receive(result.count);
   };
-  await Promise.all([money().catch(()=>failed(bills)),shipping().catch(()=>failed(first,second)),
+  await Promise.all([money().catch(()=>collect?failed(bills,collect):failed(bills)),shipping().catch(()=>failed(first,second)),
    receive?receipts().catch(()=>failed(receive)):null]);
  }
  // Each request updates only its own panel, even if the user has switched roles.
