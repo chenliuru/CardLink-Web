@@ -90,13 +90,29 @@ async function transferInvite(token){
     route();await transferPage('member');tell('已提交，等待车主审核。');
    },'primary'),back));
 }
-async function transferPage(view=preferredRole()){
- const account=me,owner=view==='owner';
+function updateTransferTask(entry,count){
+ const owner=entry.dataset.view==='owner';
+ entry.classList.toggle('has-tasks',count>0);
+ entry.querySelector('strong').textContent=count>0?count+' 笔'+(owner?'待审核':'进行中'):'查看记录';
+}
+function transferTask(view,count){
+ const entry=button([el('span',{},view==='owner'?'转位审核':'我的转位'),el('strong'),icon('go')],
+  ()=>transferPage(view,{pending:entry.classList.contains('has-tasks')}),'quiet transfer-task');
+ entry.dataset.view=view;
+ updateTransferTask(entry,count);
+ return entry;
+}
+async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
+ const account=me,owner=view==='owner',page=root.firstElementChild;
  const rows=await transferRpc('list',{view});
- if(me!==account)return;
+ if(me!==account||page!==root.firstElementChild)throw Error('页面已变化，请重新打开转位。');
  if(!Array.isArray(rows))throw Error('转位记录未加载，请重试');
- const refresh=()=>transferPage(view);
- const entries=rows.map(x=>{
+ const active=x=>x.state==='REVIEW'||(!owner&&x.state==='INVITED'&&x.is_source);
+ const current=rows.filter(active);
+ const shown=focus?rows.filter(x=>x.id===focus):pending?current:rows;
+ if(focus&&!shown.length)throw Error('未找到对应的转位申请，请刷新消息。');
+ const refresh=()=>transferPage(view,{focus,pending});
+ const entries=shown.map(x=>{
   const actions=el('div',{class:'ledger-actions'});
   const status=transferState[x.state]||'待核对';
   const detail=el('div',{class:'ledger-detail'},el('p',{},'原车员：'+x.source+(x.target?' · 接位人：'+x.target:'')),
@@ -121,10 +137,15 @@ async function transferPage(view=preferredRole()){
    if(me!==account)return;
    await transferRpc('withdraw',{id:x.id});await refresh();tell('已撤回。');
   },'quiet'));
-  return orderRow(x.car+' · 第'+x.set_no+'套',x.members.join('、'),'',status,['INVITED','REVIEW'].includes(x.state)?'live-tag':'muted-tag',detail,owner?x.state==='REVIEW':x.state==='INVITED'&&x.is_source);
+  return orderRow(x.car+' · 第'+x.set_no+'套',x.members.join('、'),'',status,['INVITED','REVIEW'].includes(x.state)?'live-tag':'muted-tag',detail,!!focus||(!pending&&active(x)&&current.length===1));
  });
  route();setPageMode('app');setMainArea('orders',view);
- panel(pageTitle(owner?'转位审核':'我的转位',refresh,button(owner?'返回订单管理':'返回我的小卡',()=>ordersPage(view),'quiet')),
-  el('p',{class:'ledger-note'},owner?'所有接位申请须经车主审核方可生效。':'从「我的小卡」展开有效认领发起转位。过期后可重新发起。'),
-  el('section',{class:'ledger-group'},entries.length?entries:el('p',{class:'empty'},'暂无转位记录。')));
+ const tabs=focus?null:sectionTabs([['pending',owner?'待审核':'进行中',current.length],['all','全部记录']],
+  pending?'pending':'all',key=>transferPage(view,{pending:key==='pending'}),'转位范围');
+ panel(pageTitle(focus?'转位详情':owner?'转位审核':'我的转位',refresh,
+  focus?button('全部转位',()=>transferPage(view),'quiet'):button(owner?'返回订单管理':'返回我的小卡',()=>ordersPage(view),'quiet')),
+  tabs,
+  !focus&&!owner&&!pending?el('p',{class:'ledger-note'},'从「我的小卡」展开有效认领发起转位。过期后可重新发起。'):null,
+  el('section',{class:'ledger-group'},entries.length?entries:el('p',{class:'empty'},pending?
+   (owner?'暂无待审核的转位申请。':'暂无进行中的转位。'):'暂无转位记录。')));
 }
