@@ -15,7 +15,10 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  t.after(()=>w.close());w.scrollTo=()=>{};
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
- w.stub={rpc:async(name,{p_action,p})=>{try{return {data:await rpc(name.replace('cl_web_',''),p_action,p)}}catch(e){return {error:{message:e.message}}}}};
+ let copied=[],denyCopy=false,failList=false;
+ Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async v=>{if(denyCopy)throw Error('clipboard denied');copied.push(v);}}});
+ d.execCommand=()=>false;
+ w.stub={rpc:async(name,{p_action,p})=>{try{if(failList&&name==='cl_web_e16b'&&p_action==='list')throw Error('list unavailable');return {data:await rpc(name.replace('cl_web_',''),p_action,p)}}catch(e){return {error:{message:e.message}}}}};
  w.eval(['car-flow.js','billing.js','orders.js','transfer.js','navigation.js','app.js'].map(read).join('\n')+`
  db=window.stub;window.role=(uid)=>{clearNav();me={uid,nickname:uid};};window.orders=ordersPage;window.transfers=transferPage;window.invite=transferInvite;window.busy=()=>working;
  `);
@@ -33,9 +36,13 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  q('#transfer-card-0').click();await finish('核对费用');
  for(let i=0;i<160&&!q('dialog[open]');i++)await new Promise(r=>setTimeout(r,10));
  assert.match(q('dialog').textContent,/当前需承担的已出账卡款.*1/);
- await finish('生成邀请');assert.match(text(),/待接位/);
+ failList=true;await finish('生成邀请');assert.match(text(),/待接位/);
+ assert.match(text(),/邀请链接已复制/);
  const link=q('#transfer-invite-link').value,token=new URL(link).searchParams.get('transfer');
- assert(token);assert.equal(await active(original),350);
+ assert(token);assert.deepEqual(copied,[link]);assert.equal(await active(original),350);
+ failList=false;await click('查看我的转位');assert.equal(q('.transfer-share textarea').value,link);
+ denyCopy=true;await click('复制邀请链接');assert.match(text(),/已选中链接/);
+ assert.equal(q('.transfer-share textarea').selectionEnd,link.length);
  await role('b');await w.invite(token);assert.match(text(),/确认接位/);
  await click('确认接位并提交审核');await finish('确认接位');assert.match(text(),/待车主审核/);
  assert.equal(await active(original),350);
@@ -47,4 +54,12 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  await w.invite(token);assert.match(text(),/邀请无效/);
  await role('a');await w.orders('member',{status:'HISTORY'});assert.match(text(),/已转位/);
  assert.equal(await one("select count(*)::int v from cl_web_claims where status='ACTIVE'"),2);
+ // Clipboard denial on a fresh invite must not hide its link, even if list request fails.
+ await w.orders('member');await click('发起转位');q('#transfer-card-0').click();await finish('核对费用');
+ for(let i=0;i<160&&!q('dialog[open]');i++)await new Promise(r=>setTimeout(r,10));
+ failList=true;await finish('生成邀请');
+ assert.match(text(),/浏览器未允许自动复制/);
+ const second=q('#transfer-invite-link').value;assert.notEqual(second,link);assert(new URL(second).searchParams.get('transfer'));
+ denyCopy=false;await click('复制邀请链接');assert.equal(copied.at(-1),second);assert.match(text(),/邀请链接已复制/);
+ assert.equal(await one("select count(*)::int v from cl_web_transfers where state='INVITED'"),1);
 });
