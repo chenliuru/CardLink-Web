@@ -395,7 +395,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  const quick=sectionTabs([['ALL','全部',list.length],['OPEN',owner?'待收款':'待付款',list.filter(billOpen).length],
   ['PENDING_REVIEW','待核款',queue.count],['PAID',owner?'已核款':'已付款',null]],initial,choose,'按账单状态查看');
  const extras=el('div',{class:'bill-notices','aria-label':'其他账单筛选'});
- let matched=[];
+ let matched=[],exportBills=[];
  const follow=owner?button('批量催款 · 跟进待收款',()=>followPage(carId,refresh,{
   status:current==='OVERDUE'?'late':'all',
   scope:search.value.trim()?matched.map(b=>b.id):null
@@ -418,6 +418,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
    const statusMatch=f==='ALL'||f==='OPEN'&&billOpen(b)||f==='ACTIVE'&&billActive(b)||f==='DUE'&&['UNPAID','REJECTED','PENDING_REVIEW'].includes(b.status)||f==='OVERDUE'&&b.overdue||b.status===f;
    return matches&&statusMatch;
   });
+  exportBills=shown;
   if(follow){matched=shown.filter(billFollowable);follow.hidden=!matched.length;}
   for(const tab of quick.children){
    if(tab.dataset.key===f)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
@@ -468,6 +469,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
    button('设置收款信息',paymentSettingsPage,'quiet'),button('批量补款',()=>bulkExtraPage(carId,refresh),'primary bulk-extra')):null),
   el('div',{class:'order-tools'},quick,summary),
   follow,
+  typeof exportQuick==='function'?exportQuick(view,['card','extra','postage'],()=>({carId:carId||null,history:true,scope:{billIds:exportBills.map(b=>b.id)}})):null,
   extras,el('div',{class:'bill-filter bill-search-only'},el('div',{class:'search-field'},icon('find'),search)),
   batchBox,holder,merge,el('p',{class:'fine-print'},'仅记录核款结果，不提供线上支付或自动退款。'));
  render();

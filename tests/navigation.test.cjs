@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
 const read=name=>fs.readFileSync(__dirname+'/../frontend/'+name,'utf8');
-function mount({clock=false}={}){
+function mount({clock=false,exporting=false}={}){
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/',runScripts:'outside-only'});
  const w=dom.window,d=w.document;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
@@ -17,7 +17,13 @@ function mount({clock=false}={}){
  const bills=['UNPAID','PENDING_REVIEW','REJECTED','PAID'].map((status,i)=>({status,id:'bill'+i,title:'卡款'+i,car_title:'星光限定',owner_uid:'same',owner_name:'车主乙',member_name:'车员A',kind:'CARD',active_cents:2000,original_cents:2000,due_at:'2099-12-21T10:00:00Z',events:[]}));
  const parcels=['OPEN','SHIPPED'].map((state,i)=>({id:'parcel'+i,state,owner_name:'海风',user_name:'星星',items:[{car_title:cars[i].title,car_id:cars[i].id,set_no:1,member_name:'星'}],tracking:i?'SF1234':null,charges:[],created_at:'2026-12-01T10:00:00Z',bill_status:'PAID',addable:i?[]:[{}]}));
  const records=[{kind:'SHIP_SENT',id:'notice',payload:{parcel_id:'parcel1'},created_at:'2026-12-04T00:00:00Z'}];
- const calls=[];
+ const calls=[],exports=[];
+ if(exporting){
+  w.TextEncoder=TextEncoder;
+  w.URL.createObjectURL=blob=>{exports.push(blob);return 'blob:mock';};
+  w.URL.revokeObjectURL=()=>{};
+  w.HTMLAnchorElement.prototype.click=function(){};
+ }
  w.stub={rpc:async(name,{p_action:op,p})=>{
   calls.push(op);
   switch(op){
@@ -33,10 +39,12 @@ function mount({clock=false}={}){
    case 'parcel.list':return {data:parcels};
    case 'rules.get':return {data:{rule:null,regions:[]}};
    case 'payment.get':return {data:{}};
+   case 'cars':return {data:cars.filter(c=>p.view==='owner'?c.is_owner:c.is_participant)};
+   case 'snapshot':return {data:{cars:cars.filter(c=>p.view==='owner'?c.is_owner:c.is_participant),orders:[],bills:bills.map(b=>({...b,car_id:'car0',person:'模拟车员',person_ref:1})),parcels:[]}};
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -49,7 +57,7 @@ function mount({clock=false}={}){
   await click('.find-button');input('#find-tool',v);
   const b=many('.finder-item').find(t=>t.textContent.includes(match));assert(b,v);await click(b);
  }
- return {w,d,calls,q,many,text,click,input,find};
+ return {w,d,calls,exports,q,many,text,click,input,find};
 }
 test('D2.5 fixed navigation, car roles, owner management and section switching',async t=>{
  const {w,q,many,text,click}=mount();t.after(()=>w.close());await w.draw();
@@ -683,4 +691,25 @@ test('E1.3 member switches labelled codes in car and bill, loading only on deman
  await click('[data-area=bill]');assert.equal(calls.filter(op=>op==='payment.get').length,1);
  await click('.order-row summary');await click(many('.bill-card button').find(b=>b.textContent==='查看车主收款信息'));await switchCode();
  assert.equal(calls.filter(op=>op==='payment.get').length,2);
+});
+
+test('E1.5 export center shares role-scoped sheets and bill shortcut uses current filter',async t=>{
+ const {w,q,many,text,click,calls,exports,input}=mount({exporting:true});t.after(()=>w.close());await w.draw();
+ await click('.account summary');
+ await click(many('.account-menu button').find(b=>b.textContent==='数据导出'));
+ assert.equal(many('.export-choices input').length,7);
+ assert(!text().includes('车员汇总'));
+ await click('[data-role=owner]');
+ await click('.account summary');
+ await click(many('.account-menu button').find(b=>b.textContent==='数据导出'));
+ assert.equal(many('.export-choices input').length,11);
+ await click(many('#app button').find(b=>b.textContent==='清空'));assert(q('#app .primary').disabled);
+ await click(many('#app button').find(b=>b.textContent==='全选'));assert(!q('#app .primary').disabled);
+ await click('[data-area=bill]');await click('[data-key=OPEN]');
+ input('#bill-search','卡款0');assert.equal(many('.order-row').length,1);
+ await click('.export-button');
+ assert.equal(many('dialog .export-choices input').length,3);
+ const confirm=many('dialog button').find(b=>b.textContent==='导出 Excel');confirm.click();
+ for(let i=0;i<100&&w.busy();i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(exports.length,1);assert.match(q('#notice').textContent,/1 条记录/);assert(calls.includes('snapshot'));
 });

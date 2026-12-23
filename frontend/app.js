@@ -620,7 +620,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
   c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),
   c.is_owner?[el('h2',{},'车主收款信息'),button('设置 / 查看收款信息',paymentSettingsPage,'quiet')]:null);
  const board=el('div',{class:'paper'},el('div',{class:'car-line'},el('h2',{},'实时排表'),
-  switcher),table,
+  switcher,c.is_owner&&typeof exportQuick==='function'?exportQuick('owner',['board','members'],()=>({carId:c.id,history:true})):null),table,
   el('p',{class:'description claim-note'},[c.seat_rule==='squeeze'?'多带可挤':'先到先得',c.return_rule==='no_return'?'上车不退':'成车前可退',c.storage_days+' 天囤货'].join(' · '),c.description?'\n'+c.description:''),
   claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),
   historyBox);

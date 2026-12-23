@@ -753,3 +753,12 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .code-tabs button[aria-pressed=true]{color:white;background:var(--accent);border-color:var(--accent)}
 .code-reader .bill-proof-image{max-height:48vh;margin:12px auto 0;background:white}
 .code-reader .description{white-space:pre-wrap}
+
+/* E1.5 export tools */
+.export-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:12px 0}
+.export-choices .consent{min-width:0;display:flex;align-items:center;gap:8px;margin:0;padding:8px 0}
+.export-choices input{width:auto;flex:none}
+.export-settings{display:grid;gap:8px;margin:12px 0}
+.export-actions{display:flex;gap:4px}
+.export-button{white-space:nowrap}
+@media(max-width:360px){.export-choices{grid-template-columns:1fr}}

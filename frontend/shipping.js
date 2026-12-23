@@ -506,6 +506,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
  route();setMainArea('ship',owner?'owner':'member');
  const nav=owner?null:sectionTabs([['stock','我的囤货'],['member','我的发货单']],view,shippingPage,'囤货与发货分类');
  const content=[];
+ let exportRows=data;
  if(storage){
   const options=[['ALL','全部囤货（'+data.length+' 张）'],['SOON','即将到期（3 天内）'],['EXPIRED','已到期']];
   const filter=select('stock-filter',options,initial);
@@ -516,6 +517,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
    const now=Date.now();
    const shown=current==='ALL'?data:data.filter(s=>stockDeadline(s,now)===current)
     .sort((a,b)=>Date.parse(a.storage_due_at)-Date.parse(b.storage_due_at));
+   exportRows=shown;
    const empty=current==='ALL'?'暂无可申请的小卡。已提交的包裹请在“我的发货单”查看。':
     current==='SOON'?'未来 3 天内没有即将到期的小卡。':'暂无已到期的小卡。';
    cards.replaceChildren(...(shown.length?shipGroups(shown,'owner_uid').map(rows=>stockSection(rows,now,focusId)):
@@ -555,6 +557,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
     current=filter.value;
     const q=search.value.trim().toLowerCase();
     const shown=data.filter(s=>(filter.value==='ALL'||filter.value===parcelProgress(s,view))&&[s.id,shipStatus(s,view),parcelProgress(s,view),s.state==='PACKED'?'待发货':'',s.tracking,s.carrier,s.owner_name,s.user_name,...s.items.map(shipLine)].join(' ').toLowerCase().includes(q));
+    exportRows=shown;
     holder.replaceChildren(...shown.map(s=>orderRow((owner?s.user_name:s.owner_name)+' · '+s.items.length+' 张小卡',
      [parcelSource(s),s.tracking||formatTime(s.created_at).replace(/:\d\d$/,''),!owner&&s.addable?.length?'可追加 '+s.addable.length+' 张':''].filter(Boolean).join(' · '),
      s.bill_id?cash(s.postage+s.material):'',shipStatus(s,view),s.state==='SHIPPED'?'live-tag':s.state==='CANCELLED'?'muted-tag':'',parcelCard(s,view,settings,refresh),current==='待收货'&&shown.length===1)));
@@ -568,7 +571,7 @@ async function shippingPage(view='stock',initial='ALL',focusId=null){
    content.push(el('div',{class:'bill-filter'},el('div',{class:'search-field'},icon('find'),search),filter),holder);
   }
  }
- panel(pageTitle(owner?'发货管理':'囤货与发货',refresh),nav,content);
+ panel(pageTitle(owner?'发货管理':'囤货与发货',refresh,typeof exportQuick==='function'?exportQuick(owner?'owner':'member',storage?['stock']:owner?['packing','shipping']:['shipping'],()=>({history:true,scope:storage?{stockIds:exportRows.map(s=>s.id)}:{parcelIds:exportRows.map(s=>s.id)}})):null),nav,content);
  if(storage)loadCarThumbnails();
  if(focusId){
   const row=document.querySelector('.focus-stock');

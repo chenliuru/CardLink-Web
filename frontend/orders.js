@@ -79,7 +79,7 @@ async function ordersPage(view=preferredRole(),options={}){
  }
  syncChoices(true);
  const groups=el('div',{class:'ledger-groups'}),summary=el('div',{class:'ledger-summary','aria-live':'polite'});
- let group=options.group||'car';
+ let group=options.group||'car',exportRows=[];
  const state=()=>({query:query.value,car:car.value,person:person.value,status:status.value,group});
  const refresh=()=>ordersPage(view,state());
  const by=sectionTabs([['car','按车次'],['person','按'+peer]],group,id=>{
@@ -105,6 +105,7 @@ async function ordersPage(view=preferredRole(),options={}){
    if(!map.has(key))map.set(key,[]);
    const pair={order,cards};map.get(key).push(pair);found.push(pair);
   }
+  exportRows=found;
   const t=orderTotals(found);
   const metric=(label,value)=>el('div',{},el('small',{},label),el('strong',{},value));
   summary.replaceChildren(metric('有效小卡',t.active+' 张'),metric(owner?'应收卡款':'应付卡款',cash(t.billed)),
@@ -126,7 +127,7 @@ async function ordersPage(view=preferredRole(),options={}){
  status.addEventListener('change',draw);
  query.addEventListener('input',draw);
  setPageMode('app');route();setMainArea('orders',view);
- panel(pageTitle(owner?'订单管理':'我的小卡',refresh),
+ panel(pageTitle(owner?'订单管理':'我的小卡',refresh,typeof exportQuick==='function'?exportQuick(view,owner?['orders','summary','arrival','stock']:['orders','arrival','stock'],()=>({carId:car.value||null,history:status.value==='HISTORY',scope:{orderCards:exportRows.map(({order,cards})=>({id:order.id,names:cards.map(c=>c.name)}))}})):null),
   numberingUnavailable?el('p',{class:'ledger-note',role:'status'},'暂时无法核对发布时间，重名车次未编号。请刷新后重试。'):null,
   el('div',{class:'ledger-filters'},el('div',{class:'search-field'},icon('find'),query),car,person,status),
   el('div',{class:'ledger-bar'},by,reset),summary,
