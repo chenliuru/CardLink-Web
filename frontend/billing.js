@@ -161,7 +161,7 @@ function billCard(b,view,refresh,allowBatch=true){
  const proofBox=proofs.length?el('div',{class:'bill-proof-list'},el('h3',{},'付款凭证'),...proofs.map(p=>el('div',{class:'bill-proof-row'},el('div',{},el('strong',{},({PENDING:'待核款',APPROVED:'核款通过',REJECTED:'已驳回'})[p.status]||p.status),el('p',{class:'bill-meta'},cash(p.submitted_cents)+' · '+formatTime(p.created_at)),p.review_note?el('p',{},'说明：'+p.review_note):null),button('查看凭证',()=>viewProof(p),'quiet')))):null;
  const events=b.events||[];
  const parcelId=shipping&&events.find(e=>e.data?.parcel_id)?.data.parcel_id;
- const viewPayment=async()=>{const p=await c24Rpc('payment.get',{billId:b.id});const summary=el('div',{},p.image?el('img',{src:p.image,alt:'车主收款码',class:'bill-proof-image'}):null,el('p',{},p.label||'车主未填写收款方式'),p.note?el('p',{},p.note):null);await askDialog({title:'车主收款信息',message:'内测仅供模拟付款，请勿真实转账。',summary,confirmLabel:'关闭'});};
+ const viewPayment=()=>viewOwnerPayment(b.id);
  const canViewPayment=!shipping&&!owner&&!['CANCELLED','NO_PAYMENT'].includes(b.status);
  return el('article',{class:'bill-card'},
   el('div',{class:'car-line'},el('strong',{},billHeading(b)),el('span',{class:'tag bill-state '+(b.status==='PAID'?'bill-paid':'')},billStatus[b.status]||b.status)),
@@ -185,20 +185,107 @@ async function viewOwnerPaymentForCar(car){
  const bills=await billRpc('bills.list',{view:'member',carId:car.id});
  const bill=bills.find(item=>item.owner_uid&&item.car_id===car.id);
  if(!bill)throw Error('该车次尚未生成账单，暂时没有可查看的收款信息');
- const p=await c24Rpc('payment.get',{billId:bill.id});
- const summary=el('div',{},p.image?el('img',{src:p.image,alt:'车主收款码',class:'bill-proof-image'}):null,el('p',{},p.label||'车主尚未填写收款方式'),p.note?el('p',{},p.note):null);
+ return viewOwnerPayment(bill.id);
+}
+async function paymentRpc(action,p){
+ const r=await db.rpc('cl_web_e13',{p_action:'payment.'+action,p});
+ if(r.error)throw Error(r.error.message||'收款信息暂不可用，请稍后重试');
+ return r.data;
+}
+function paymentCodes(p){
+ return p.codes||(p.image?[{name:'',image:p.image}]:[]);
+}
+async function viewOwnerPayment(billId){
+ const p=await paymentRpc('get',{billId}),codes=paymentCodes(p);
+ const summary=el('div',{class:'code-reader'});
+ if(p.label)summary.append(el('strong',{},p.label));
+ if(codes.length){
+  const image=el('img',{class:'bill-proof-image'});
+  const names=codes.map((c,i)=>c.name||'收款码 '+(i+1));
+  const titles=names.map((name,i)=>names.indexOf(name)===names.lastIndexOf(name)?name:name+' '+(i+1));
+  const choose=i=>{
+   image.src=codes[i].image;image.alt=titles[i];
+   tabs.forEach((tab,j)=>tab.setAttribute('aria-pressed',String(i===j)));
+  };
+  // The enclosing dialog already holds the page action lock.
+  const tabs=titles.map((name,i)=>el('button',{type:'button',onClick:()=>choose(i)},name));
+  if(codes.length>1)summary.append(el('div',{class:'code-tabs',role:'group','aria-label':'切换收款码'},tabs));
+  else if(codes[0].name)summary.append(el('p',{},names[0]));
+  choose(0);summary.append(image);
+ }else if(!p.label&&!p.note)summary.append(el('p',{},'车主尚未填写收款信息'));
+ if(p.note)summary.append(el('p',{class:'description'},p.note));
  await askDialog({title:'车主收款信息',message:'内测仅供模拟付款，请勿真实转账。',summary,confirmLabel:'关闭'});
 }
 async function paymentSettingsPage(){
  setPageMode('app');
- const current=await c24Rpc('payment.get',{ownerUid:me.uid});
+ const ownerUid=me.uid,current=await paymentRpc('get',{ownerUid});
  setMainArea('bill','owner');route();
- const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如：微信转账 备注卡Link'});
+ const label=input('payment-label',current.label||'','text',{maxlength:120,placeholder:'例如，微信或支付宝'});
  const note=textArea('payment-note',current.note||'',1000);
- const file=el('input',{id:'payment-image',type:'file',accept:'image/jpeg,image/png,image/webp'});
- const preview=el('div',{class:'image-preview'},current.image?el('img',{src:current.image,alt:'当前收款码',class:'bill-proof-image'}):null);
- file.addEventListener('change',async()=>{if(!file.files?.[0])return;preview.textContent='正在处理图片…';const image=await imageData(file.files[0],1200);preview.replaceChildren(el('img',{src:image,alt:'待保存收款码',class:'bill-proof-image'}));preview.dataset.image=image;});
- panel(button('‹ 车次管理',home,'quiet'),el('h1',{},'收款信息'),el('p',{},'收款信息仅展示给你车次中的参与者。请勿上传银行卡密码等敏感信息。'),...field('收款方式标签',label),...field('补充说明',note),...field('收款码图片（JPEG）',file),preview,button('保存收款信息',async()=>{const image=preview.dataset.image||current.image||'';await c24Rpc('payment.save',{label:label.value,note:note.value,image,commandId:crypto.randomUUID()});tell('收款信息已保存。');await paymentSettingsPage();},'primary'),button('清除收款信息',async()=>{if(!await askDialog({title:'清除收款信息',message:'参与者将无法继续查看你的收款码。',confirmLabel:'确认清除',danger:true}))return;await c24Rpc('payment.clear',{commandId:crypto.randomUUID()});await paymentSettingsPage();},'quiet'));
+ const limit=4,codes=paymentCodes(current).map(c=>({...c}));
+ const list=el('div',{class:'code-list'}),status=el('p',{class:'code-feedback',role:'status'});
+ const picker=(id,multiple)=>el('input',{id,type:'file',hidden:true,multiple,accept:'image/jpeg,image/png,image/webp'});
+ const file=picker('payment-image',true);
+ const add=button('添加收款码',()=>file.click(),'quiet code-add');
+ const save=button('保存收款信息',async()=>{
+  if(processing)return;
+  lock(true);label.disabled=note.disabled=true;
+  try{
+   const result=await paymentRpc('save',{ownerUid,revision:current.revision,label:label.value,note:note.value,codes,commandId:crypto.randomUUID()});
+   current.revision=result.revision;status.textContent='';tell('收款信息已保存。');
+  }finally{lock(false);label.disabled=note.disabled=false;}
+ },'primary');
+ const clear=button('清除收款信息',async()=>{
+  if(processing||!await askDialog({title:'清除收款信息',message:'将清除所有收款码、收款方式和说明。',confirmLabel:'确认清除',danger:true}))return;
+  await paymentRpc('clear',{ownerUid,revision:current.revision,commandId:crypto.randomUUID()});
+  await paymentSettingsPage();tell('收款信息已清除。');
+ },'quiet');
+ let processing=false;
+ const lock=value=>{
+  processing=value;
+  for(const control of [save,clear,file,...list.querySelectorAll('input,button')])control.disabled=value;
+  add.disabled=value||codes.length>=limit;
+ };
+ const render=()=>{
+  list.replaceChildren(...codes.map((code,i)=>{
+   const name=input('code-name-'+i,code.name,'text',{maxlength:24,placeholder:'例如，微信、支付宝','aria-label':'第 '+(i+1)+' 张收款码名称'});
+   name.addEventListener('input',()=>{code.name=name.value;});
+   const replace=picker('code-change-'+i,false);
+   replace.addEventListener('change',()=>handleFiles(replace,i));
+   return el('div',{class:'code-item'},el('img',{src:code.image,alt:'收款码预览 '+(i+1)}),
+    el('div',{},name,replace,el('div',{class:'code-actions'},
+     button('更换',()=>replace.click(),'quiet'),
+     button('移除',()=>{codes.splice(i,1);render();status.textContent='已移除，保存后生效。';},'quiet'))));
+  }));
+  add.textContent='添加收款码（'+codes.length+' / '+limit+'）';
+  lock(false);
+ };
+ const handleFiles=async(source,index)=>{
+  const files=Array.from(source.files||[]);source.value='';
+  if(processing||!files.length)return;
+  if(index==null?codes.length+files.length>limit:files.length!==1){
+   status.textContent=index==null?'最多 4 张，还可添加 '+(limit-codes.length)+' 张。':'更换时请选择一张图片。';return;
+  }
+  lock(true);
+  try{
+   const batch=[];
+   for(const [i,f] of files.entries()){
+    status.textContent='正在处理图片 '+(i+1)+' / '+files.length+'…';
+    batch.push({name:'',image:await imageData(f,1000,160000)});
+   }
+   if(index==null)codes.push(...batch);
+   else codes[index].image=batch[0].image;
+   render();status.textContent='请核对图片和名称，保存后生效。';
+  }catch(e){
+   status.textContent=/^请选择|^图片压缩/.test(e.message)?e.message:'图片读取失败，请重新选择。';
+  }finally{lock(false);}
+ };
+ file.addEventListener('change',()=>handleFiles(file));
+ render();
+ panel(button('‹ 车次管理',home,'quiet'),el('h1',{},'收款信息'),
+  el('p',{},'仅本人和相关账单的车员可查看。内测只上传模拟收款码，请勿上传真实收款信息。'),
+  el('h2',{},'收款码'),el('small',{},'可多选，最多 4 张。支持 JPG、PNG、WebP，每张不超过 15 MB。'),
+  list,file,add,status,...field('收款方式（选填）',label),...field('补充说明（选填）',note),save,clear);
 }
 async function submitBatch(list,refresh,scope=null){
  const ids=[...(scope||root).querySelectorAll('.batch-bill-choice:checked')].map(x=>x.dataset.billId);

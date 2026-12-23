@@ -1,0 +1,54 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID:id}=require('node:crypto');
+const fixture=require('./ledger-fixture.cjs');
+test('E1.3 private labelled payment images, legacy compatibility, conflicts and clearing',async t=>{
+ const {db,one,login,rpc,sql}=await fixture(t);
+ await db.exec(sql('e12'));
+ const jpg=n=>'data:image/jpeg;base64,'+Buffer.from([255,216,255,n,255,217]).toString('base64');
+ const codes=['微信','支付宝','其他','备用'].map((name,i)=>({name,image:jpg(i)}));
+ const bill=id(),car=id();
+ await db.query(`insert into cl_web_cars(id,invite,owner_uid,request_id,title,artist,description,set_count,total_cents,members,price_mode,seat_rule,return_rule,cutoff,storage_days,storage_mode)
+ values($1,gen_random_uuid(),'o',gen_random_uuid(),'测试','团','',1,100,'[{"name":"A","price_cents":100}]','manual','queue','before_formed',now()+interval '1 day',30,'separate')`,[car]);
+ await db.query("insert into cl_web_bills(id,car_id,owner_uid,user_uid,kind,title,original_cents,active_cents,status,due_at) values($1,$2,'o','a','SHIPPING','模拟补邮',100,100,'UNPAID',now())",[bill,car]);
+ await login('o');
+ await rpc('c24','payment.save',{label:'原方式',image:jpg(1),note:'旧说明'});
+ assert(sql('e13-preview').includes(sql('e13').split('do $e13$\n')[1].split('end $e13$;')[0]));
+ await db.exec(sql('e13-preview'));
+ assert.equal(await one("select to_regprocedure('public.cl_web_e13(text,jsonb)') v"),null);
+ await db.exec(sql('e13'));await db.exec(sql('e13'));
+ await db.exec('set role authenticated');
+ const get=(p={ownerUid:'o'})=>rpc('e13','payment.get',p);
+ const save=(body)=>rpc('e13','payment.save',{ownerUid:'o',...body});
+ const old=await get();assert.deepEqual(old.codes,[{name:'',image:jpg(1)}]);assert.equal(old.note,'旧说明');
+ const body={label:'测试方式',note:'共用说明',revision:old.revision,codes,commandId:id()};
+ const first=await save(body);assert.deepEqual(await save(body),first);
+ assert.deepEqual((await get()).codes,codes);
+ assert.equal((await rpc('c24','payment.get',{ownerUid:'o'})).image,jpg(0));
+ await assert.rejects(rpc('c24','payment.save',{image:jpg(2)}),/刷新页面/);
+ await assert.rejects(save({...body,commandId:id()}),/已变动/);
+ const revision=first.revision;
+ for(const invalid of [undefined,{},[...codes,codes[0]],[codes[0],{image:'invalid'}],[{name:'很长'.repeat(13),image:jpg(1)}],[{image:jpg(0).replace(/.{4}$/,'AAAA')}]]){
+  await assert.rejects(save({revision,codes:invalid}),/收款码/);
+ }
+ assert.deepEqual((await get()).codes,codes);
+ await login('a');const visible=await get({billId:bill});assert.deepEqual(visible.codes,codes);assert.equal(visible.revision,null);
+ await assert.rejects(get(),/无权/);await assert.rejects(save({codes,revision}),/无权/);
+ await assert.rejects(rpc('e13','payment.clear',{ownerUid:'o',revision}),/无权/);
+ await assert.rejects(one('select extra_codes v from cl_web_payment_settings'),/permission denied/);
+ await login('p');await assert.rejects(get({billId:bill}),/无权/);
+ assert.deepEqual((await get({ownerUid:'p'})).codes,[]);
+ await login('o');
+ const edited=[codes[1],{name:'更新',image:jpg(7)}];
+ const second=await save({revision,codes:edited});assert.deepEqual((await get()).codes,edited);
+ assert.equal((await rpc('c24','payment.get',{ownerUid:'o'})).image,jpg(1));
+ await assert.rejects(rpc('e13','payment.clear',{ownerUid:'o',revision}),/已变动/);
+ const text=await save({revision:second.revision,codes:[],label:'文字方式'});assert.deepEqual((await get()).codes,[]);assert.equal((await get()).label,'文字方式');
+ const last=await save({revision:text.revision,codes});
+ const clear={ownerUid:'o',revision:last.revision,commandId:id()};
+ await rpc('e13','payment.clear',clear);await rpc('e13','payment.clear',clear);
+ assert.deepEqual((await get()).codes,[]);assert.equal((await get()).revision,'empty');
+ assert.equal((await rpc('c24','payment.get',{ownerUid:'o'})).image,null);
+ await db.exec('reset role');
+ assert.equal(await one("select count(*)::int v from cl_web_c24_commands where response::text like '%base64%'"),0);
+ await db.exec('set role anon');await assert.rejects(get(),/permission denied/);
+});

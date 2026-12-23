@@ -626,3 +626,61 @@ test('E1.2.1 cancelled paid postage keeps history and proof without a private ta
  }
  assert(!calls.some(op=>/resolve|adjustment/.test(op)));
 });
+
+test('E1.3 owner edits a legacy code, uploads several files, handles bad images, replaces, saves and clears',async t=>{
+ const {w,q,many,input,click,find,calls}=mount();t.after(()=>w.close());
+ const jpg=n=>'data:image/jpeg;base64,'+Buffer.from([255,216,255,n,255,217]).toString('base64');
+ let saved={codes:[{image:jpg(0),name:''}],label:'原方式',note:'说明',revision:'old'},count=0;
+ augment(w,{'payment.get':p=>{calls.push('payment.get');assert.equal(p.ownerUid,'m');return saved},'payment.save':p=>{
+  assert.equal(p.revision,saved.revision);assert.equal(p.ownerUid,'m');
+  saved=JSON.parse(JSON.stringify({...p,revision:'new'+(++count)}));return {revision:saved.revision};
+ },'payment.clear':p=>{assert.equal(p.revision,saved.revision);saved={codes:[],revision:'empty'};return saved}});
+ let n=0;
+ w.URL.createObjectURL=()=>String(++n);w.URL.revokeObjectURL=()=>{};
+ w.Image=class{width=800;height=800;async decode(){await settle()}};
+ w.HTMLCanvasElement.prototype.getContext=()=>({fillRect(){},drawImage(){}});
+ w.HTMLCanvasElement.prototype.toDataURL=()=>jpg(n);
+ await w.draw('owner');await find('支付宝','设置收款信息');
+ const byName=name=>many('#app button').find(b=>b.textContent===name);
+ const pick=(selector,...types)=>{
+  const file=q(selector);Object.defineProperty(file,'files',{configurable:true,value:types.map(type=>({type,size:32768}))});
+  file.dispatchEvent(new w.Event('change'));
+ };
+ const done=async()=>{for(let i=0;i<12&&byName('保存收款信息').disabled;i++)await settle();assert(!byName('保存收款信息').disabled)};
+ assert(q('#payment-image').multiple);assert.equal(q('.code-item img').src,jpg(0));
+ input('#code-name-0','微信');pick('#payment-image','image/png','image/jpeg');
+ assert(byName('保存收款信息').disabled);assert(q('#code-name-0').disabled);await done();
+ assert.equal(many('.code-item').length,3);assert.equal(q('#code-name-0').value,'微信');
+ pick('#payment-image','image/jpeg','image/jpeg');assert.match(q('.code-feedback').textContent,/最多 4 张/);
+ pick('#code-change-0','text/plain');await done();assert.equal(q('.code-item img').src,jpg(0));
+ input('#code-name-1','支付宝');pick('#code-change-1','image/webp');await done();
+ assert.equal(q('#code-name-1').value,'支付宝');await click(many('.code-actions button:last-child')[2]);
+ assert.equal(count,0);
+ byName('保存收款信息').click();await settle();assert.equal(count,1);
+ assert.deepEqual(saved.codes,[{name:'微信',image:jpg(0)},{name:'支付宝',image:jpg(3)}]);
+ assert.equal(saved.label,'原方式');assert.equal(saved.note,'说明');
+ assert.equal(calls.filter(op=>op==='payment.get').length,1);
+ await click(byName('移除'));byName('保存收款信息').click();await settle();
+ assert.equal(saved.codes[0].name,'支付宝');assert.equal(saved.codes.length,1);
+ await click(byName('清除收款信息'));q('.action-dialog .primary').click();await settle();
+ assert.equal(many('.code-item').length,0);assert.equal(q('#payment-label').value,'');
+});
+test('E1.3 member switches labelled codes in car and bill, loading only on demand',async t=>{
+ const {w,q,many,click,calls}=mount();t.after(()=>w.close());
+ const codes=['微信','支付宝'].map((name,i)=>({name,image:'data:image/jpeg;base64,'+Buffer.from([i]).toString('base64')}));
+ augment(w,{'bills.list':async(p,next)=>(await next()).map(b=>({...b,car_id:'car0'})),
+  'payment.get':p=>{calls.push('payment.get');assert(p.billId);assert(!p.ownerUid);return {codes,note:'共用说明'}}});
+ await w.draw('member');await click('.car-card');
+ assert(!calls.includes('payment.get'));
+ const switchCode=async()=>{
+  assert.equal(many('dialog img').length,1);assert.equal(q('dialog img').src,codes[0].image);
+  assert.match(q('.code-reader').textContent,/共用说明/);
+  many('.code-tabs button')[1].click();
+  assert.equal(q('dialog img').src,codes[1].image);assert.equal(q('.code-tabs [aria-pressed=true]').textContent,'支付宝');
+  q('.action-dialog .primary').click();await settle();
+ };
+ await click('.car-payment');await switchCode();
+ await click('[data-area=bill]');assert.equal(calls.filter(op=>op==='payment.get').length,1);
+ await click('.order-row summary');await click(many('.bill-card button').find(b=>b.textContent==='查看车主收款信息'));await switchCode();
+ assert.equal(calls.filter(op=>op==='payment.get').length,2);
+});
