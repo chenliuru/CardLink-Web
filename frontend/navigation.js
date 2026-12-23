@@ -42,7 +42,7 @@ function switchSections(choices,active,label,after){
  function display(id){body.replaceChildren(choices.find(x=>x[0]===id)[3]);}
  display(active);wrap.append(tabs,body);return wrap;
 }
-let carSection='',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
+let memberCar=null,carSection='',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
 const roleName=view=>view==='owner'?'车主':'车员';
 function roleKey(){return 'cardlink:view:'+String(window.CARDLINK_CONFIG?.env||'preview')+':'+me.uid;}
 function preferredRole(groups){
@@ -97,7 +97,7 @@ function clearNav(){
  document.querySelector('.finder')?.remove();
  document.querySelector('.find-button')?.remove();
  document.body.classList.remove('has-nav');
- navUser=null;carSection='';unreadFlag=false;activeRole=null;otherUnread=false;
+ navUser=null;memberCar=null;carSection='';unreadFlag=false;activeRole=null;otherUnread=false;
 }
 function setMainArea(area,view=preferredRole()){
  if(!me?.nickname)return;
@@ -143,7 +143,7 @@ async function inboxPage(view=preferredRole()){
  panel(pageTitle(roleName(view)+'消息',inboxPage),el('div',{class:'inbox'},homeMessages(feed.rows,true,view),
   el('p',{class:'empty inbox-empty'},icon('check'),'暂无未读消息')));
 }
-function openFinder(){
+function openFinder(ownClaims=false){
  const owner=activeRole==='owner';
  const search=input('find-tool','','search',{placeholder:owner?'试试「锁车」「核款」「打包」':'试试「到货」「合邮」「追加小卡」','aria-label':'搜索功能',autocomplete:'off'});
  const list=el('div',{class:'finder-list'}),heading=el('h2',{},'找功能');
@@ -152,6 +152,7 @@ function openFinder(){
   el('div',{class:'search-field'},icon('find'),search)),list);
  let cars=null,loading=false,previousQuery='';
  const options=[
+  ...(owner?[]:[['车次','认领自己的车次','购买 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式 微信 支付宝'),null,'info'],
@@ -192,17 +193,22 @@ function openFinder(){
   previousQuery=search.value;const data=await finderCars();if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
   const visible=data.filter(c=>{
-   if(owner?!c.is_owner:c.is_owner&&!c.is_participant)return false;
-   if(section==='arrival')return Number(c.set_count)>0&&(c.is_owner||c.is_participant);
+   if(section==='self')return !owner&&c.is_owner&&Number(c.set_count)>0;
+   if(owner&&!c.is_owner)return false;
+   if(section==='arrival')return Number(c.set_count)>0&&(owner||c.is_participant);
    if(!admin)return true;
    if(!c.is_owner)return false;
    if(section==='copy')return true;
    if(section==='expand'&&(c.set_count>=100||Date.parse(c.cutoff)<=Date.now()))return false;
    return c.set_count>0;
   });
-  const titles=carTitles(visible);
-  cars=visible.map(c=>['选择车次',titles.get(c.id),c.artist+' · '+c.owner_name,
-   ()=>section==='arrival'?fulfillmentPage(c.id):detail(c.id,false,admin?'manage':section,section,null,titles.get(c.id))]);
+  const titles=carTitles(section==='self'?data.filter(c=>c.is_owner):visible);
+  cars=visible.map(c=>['选择车次',titles.get(c.id),c.artist+' · '+(section==='self'?
+   (Date.parse(c.cutoff)<=Date.now()?'已截车':c.is_participant?'已参与':'未截车'):c.owner_name),
+   ()=>{
+    if(!owner&&c.is_owner)memberCar=c.id;
+    return section==='arrival'?fulfillmentPage(c.id):detail(c.id,false,admin?'manage':section==='self'?'board':section,section,null,titles.get(c.id));
+   }]);
   heading.textContent=title;search.value='';search.placeholder='搜索车次、团体或车主';draw();search.focus();
  }
  function draw(){
@@ -229,5 +235,9 @@ function openFinder(){
  search.addEventListener('input',draw);
  search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.querySelector('.finder-item')?.click();}});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
- document.body.append(dialog);draw();dialog.showModal();search.focus();
+ document.body.append(dialog);draw();dialog.showModal();
+ if(ownClaims===true&&!owner){
+  return chooseCar('认领自己的车次','self').catch(()=>list.prepend(el('p',{role:'alert'},'车次加载失败，请重试。')));
+ }
+ search.focus();
 }

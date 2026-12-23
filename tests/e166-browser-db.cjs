@@ -8,9 +8,10 @@ const {createInterface}=require('node:readline');
  try{
   for(const n of ['e12','e13','e15','e16a','e16b','e163','e165'])await db.exec(sql(n));
   await db.exec("create or replace function auth.uid() returns text language sql as $$select current_setting('request.jwt.claims')::jsonb->>'sub'$$");
-  const setup=sql('e166-smoke').split('  -- End of shared scenario setup.');
+  const self=process.argv.includes('--self');
+  const setup=self?sql('e167-smoke').split('  -- End of self-claim setup.'):sql('e166-smoke').split('  -- End of shared scenario setup.');
   if(setup.length!==2)throw Error('Missing scenario boundary');
-  await db.exec(setup[0]+' end;end $exercise$;');
+  await db.exec(setup[0]+(self?' end;end $self$;':' end;end $exercise$;'));
   const actors=(await db.query("select uid,nickname from cl_profiles where uid like 'test-%'")).rows;
   console.log(JSON.stringify(actors));
   await db.exec('set role authenticated');
