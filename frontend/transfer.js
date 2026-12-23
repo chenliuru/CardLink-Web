@@ -1,5 +1,5 @@
 'use strict';
-// E1.6.5: fee allocation is versioned and checked again on approval.
+// E1.6.6: fee allocation is versioned and checked again on approval.
 const transferState={INVITED:'待接位',REVIEW:'待车主审核',APPROVED:'已通过',REJECTED:'已驳回',WITHDRAWN:'已撤回',EXPIRED:'已过期'};
 const transferPayment={DUE:'待付款',SETTLED:'原车员已付款',FREE:'无需付款',UNBILLED:'未出账，锁车后付款'};
 async function transferRpc(action,p={}){
@@ -34,21 +34,24 @@ function transferQuote(quote,x={}){
  const total=quote.reduce((sum,q)=>sum+Number(q.payable_cents),0);
  const fees=feesOf(quote),amounts=fees.map((f,i)=>f.move??x.offer?.[i]);
  const pending=amounts.some(v=>v==null);
+ const past=['APPROVED','REJECTED','WITHDRAWN','EXPIRED'].includes(x.state);
+ const finalized=x.state==='APPROVED';
  return el('div',{class:'transfer-quote'},
+  past?el('p',{class:'ledger-note'},finalized?'以下为转位通过时的费用和到货记录。最新付款进度请查看账单。':'以下为申请时的记录，本次转位未生效。'):null,
   quote.map(q=>el('div',{class:'ledger-card'},el('strong',{},q.member),el('span',{},'卡价 '+cash(q.card_cents)),
-   el('span',{},transferPayment[q.payment]||'待核对'),el('small',{},q.payment==='UNBILLED'?'预计 '+cash(q.card_cents)+'，锁车后出账':'接位应付 '+cash(q.payable_cents)+(q.payment==='DUE'&&q.due_at?' · 截止 '+formatTime(q.due_at):'')),
-   q.arrival?el('small',{class:Date.parse(q.arrival.due)<=Date.now()?'bill-overdue':''},'已到货 '+formatTime(q.arrival.at)+' · 囤货至 '+formatTime(q.arrival.due)):null)),
-  el('strong',{},'当前需承担的已出账卡款 '+cash(total)),
+   el('span',{},past&&q.payment==='DUE'?'当时未付款':transferPayment[q.payment]||'待核对'),el('small',{},q.payment==='UNBILLED'?'预计 '+cash(q.card_cents)+'，锁车后出账':'接位应付 '+cash(q.payable_cents)+(q.payment==='DUE'&&q.due_at?' · 截止 '+formatTime(q.due_at):'')),
+   q.arrival?el('small',{class:!past&&Date.parse(q.arrival.due)<=Date.now()?'bill-overdue':''},'已到货 '+formatTime(q.arrival.at)+' · 囤货至 '+formatTime(q.arrival.due)):null)),
+  el('strong',{},(past?'当时已出账卡款 ':'当前需承担的已出账卡款 ')+cash(total)),
   quote.some(q=>q.payment==='UNBILLED')?el('small',{},'未出账金额不包含在上述合计中。'):null,
   fees.length?el('div',{class:'transfer-fees'},fees.map((f,i)=>{
    const a=amounts[i],cost=x.costs?.[i];
    return el('div',{class:'transfer-fee'},el('strong',{},f.title),
-    el('span',{},a==null?'待车主分配':'接位人承担 '+cash(a)),
+    el('span',{},a==null?(past?'未分配':'待车主分配'):'接位人承担 '+cash(a)),
     f.lines?el('small',{},f.lines.map(l=>l.name+' '+cash(l.cents)).join('、')):null,
     cost?el('small',{},'原单 '+cash(cost.original)+' · 有效 '+cash(cost.active)+(a==null?'':' · 原车员保留 '+cash(cost.active-a))):null,
     el('small',{},'付款截止 '+formatTime(f.due)));
-  }),pending?el('p',{class:'ledger-note'},'车主分配后，双方需再次确认金额，确认前不转位。'):
-   el('strong',{},'接位人应付合计 '+cash(total+amounts.reduce((a,b)=>a+b,0)))):null);
+  }),pending&&past?null:pending?el('p',{class:'ledger-note'},'车主分配后，双方需再次确认金额，确认前不转位。'):
+   el('strong',{},(past?'当时接位应付合计 ':'接位人应付合计 ')+cash(total+amounts.reduce((a,b)=>a+b,0)))):null);
 }
 async function allocateFees(x){
  const fields=[],fees=feesOf(x.quote);
@@ -143,7 +146,7 @@ async function transferInvite(token){
     if(!await askDialog({title:'确认接位？',message:manualFees(data.quote)?'先提交接位意向，车主分配后再确认最终金额。':'你确认承担上述费用，待车主审核通过后生效。',summary:transferQuote(data.quote),confirmLabel:'确认接位'}))return;
     if(me!==account)return;
     await transferRpc('accept',{invite:token,expectedQuote:data.quote});
-    route();await transferPage('member');tell('已提交，等待车主审核。');
+    route();await transferPage('member');tell(manualFees(data.quote)?'已提交，等待车主分配补款。':'已提交，等待车主审核。');
    },'primary'),back));
 }
 function updateTransferTask(entry,count){
@@ -203,7 +206,13 @@ async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
    actions.append(button('确认补款分配',async()=>{
     if(!await askDialog({title:'确认补款分配？',message:'请核对你承担的费用。双方确认后仍需车主审核。',summary:transferQuote(x.quote,x),confirmLabel:'确认金额'}))return;
     if(me!==account)return;
-    await transferRpc('confirm',payload);await refresh();tell('已确认本次分配。');
+    try{await transferRpc('confirm',payload);}
+    catch(err){
+     if(!err.message?.includes('版本已变化'))throw err;
+     await transferPage(view,{focus:x.id});
+     tell('分配版本已变化，已刷新申请。请核对最新状态和金额。');return;
+    }
+    await refresh();tell('已确认本次分配。');
    },'primary'));
   }
   if(!owner&&x.is_source&&['INVITED','REVIEW'].includes(x.state))actions.append(button('撤回申请',async()=>{

@@ -78,9 +78,15 @@ function billSummary(bills,view,onFilter=()=>{}){
   metric('DUE',view==='owner'?'待确认收款':'待付款 / 核款',cash(t.due),view==='owner'?'查看待收款明细':'按车主分组'),
   metric('PAID','历史确认付款',cash(t.confirmed),'查看已确认记录'));
 }
+function billStateLabel(b){
+ // A voided invoice can be the result of a handoff, not an order cancellation.
+ if(b.status==='CANCELLED'&&Number(b.active_cents)===0&&b.events?.some(e=>
+  e.type==='TRANSFER_OUT'&&(e.data?.active_cents===0||e.data?.remaining_cents===0)))return '已转出';
+ return billStatus[b.status]||b.status;
+}
 function billLines(lines){
  return el('div',{class:'bill-lines'},...lines.map(l=>el('div',{class:'bill-line'+(l.cancelled_at?' bill-cancelled':'')},
-  el('span',{},'第'+l.set_no+'套 · '+l.member+(l.cancelled_at?'（已取消）':'')),
+  el('span',{},'第'+l.set_no+'套 · '+l.member+(l.cancelled_at?(l.cancel_reason==='TRANSFER'?'（已转位）':'（已取消）'):'')),
   el('strong',{},cash(l.amount_cents)))));
 }
 async function submitBillProof(b,refresh){
@@ -165,7 +171,7 @@ function billCard(b,view,refresh,allowBatch=true){
  const viewPayment=()=>viewOwnerPayment(b.id);
  const canViewPayment=!shipping&&!owner&&!['CANCELLED','NO_PAYMENT'].includes(b.status);
  return el('article',{class:'bill-card'},
-  el('div',{class:'car-line'},el('strong',{},billHeading(b)),el('span',{class:'tag bill-state '+(b.status==='PAID'?'bill-paid':'')},billStatus[b.status]||b.status)),
+  el('div',{class:'car-line'},el('strong',{},billHeading(b)),el('span',{class:'tag bill-state '+(b.status==='PAID'?'bill-paid':'')},billStateLabel(b))),
   el('div',{class:'bill-meta'},(owner?'车员：'+b.member_name:'车主：'+b.owner_name)+(b.created_at?' · '+formatTime(b.created_at):'')),
   el('div',{class:'car-line bill-amount'},el('span',{},'有效账单金额'),el('strong',{},cash(b.active_cents))),
   b.active_cents!==b.original_cents?el('p',{class:'bill-meta'},shipping?'金额变动详见处理记录':'原账单 '+cash(b.original_cents)+' · 变动详见处理记录'):null,
@@ -354,8 +360,15 @@ async function messageBillPage(n,view,back=null){
  if(transfer&&!items.length)throw Error('这笔转位还没有关联账单。');
  if(!items.length&&!batch)throw Error('找不到对应的账单，或你已无权查看。');
  const refresh=()=>messageBillPage(n,view,back);
- const allowBatch=(grouped||reminder||transfer)&&items.filter(b=>b.kind!=='SHIPPING'&&billOpen(b)).length>1;
+ const allowBatch=view==='member'&&(grouped||reminder||transfer)&&items.filter(b=>b.kind!=='SHIPPING'&&billOpen(b)).length>1;
+ const relatedIds=new Set(items.filter(b=>b.is_owner&&b.status==='PENDING_REVIEW').map(b=>b.id));
+ const reviews=transfer&&view==='owner'&&relatedIds.size?(await c24Rpc('batch.list')).filter(x=>
+  x.status==='PENDING_REVIEW'&&x.bills?.some(y=>relatedIds.has(y.bill_id))):[];
  const holder=el('div',{class:'bill-list'},
+  reviews.length?el('section',{class:'transfer-reviews'},el('h2',{},'合并付款待核款'),
+   reviews.map(x=>el('div',{},
+    x.bills.some(y=>!relatedIds.has(y.bill_id))?el('p',{class:'status'},'含本次转位以外的账单，核款将处理整笔合并付款。'):null,
+    batchCard(x,refresh))),el('h2',{},'转位账单明细')):null,
   withdrawn||n.kind==='BATCH_PROOF_WITHDRAWN'?el('p',{class:'status'},'这份合并凭证已撤回，以下是关联账单的当前状态。'):null,
   batch?batchCard(batch,refresh):null,items.map(b=>billCard(b,view,refresh,allowBatch)));
  if(holder.querySelectorAll('.batch-bill-choice').length>=2)
@@ -386,7 +399,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
   const summary=[who,b.kind==='EXTRA'&&!b.title.includes('补款')?'补款':'',b.created_at?formatTime(b.created_at).replace(/:\d\d$/,''):'',b.overdue?'已逾期':billOpen(b)?formatTime(b.due_at).split(' ')[0]+' 截止':''].filter(Boolean).join(' · ');
   const card=billCard(b,view,refresh,canMerge);
   const item=orderRow(billHeading(b),summary,cash(b.active_cents),
-   billStatus[b.status],b.status==='PAID'?'live-tag':billOpen(b)?'bill-overdue':'',card);
+   billStateLabel(b),b.status==='PAID'?'live-tag':billOpen(b)?'bill-overdue':'',card);
   const choice=card.querySelector('.batch-bill-choice')?.closest('label');
   if(choice){choice.querySelector('input').setAttribute('aria-label','合并付款 '+billHeading(b)+' '+cash(b.active_cents));return el('div',{class:'merge-row'},choice,item);}
   return item;
@@ -417,7 +430,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
     onClick:()=>choose(active?'ALL':key)},label,n==null?'':' '+n,active?' · 清除':'');
   }));
   const shown=list.filter(b=>{
-   const matches=!q||[b.title,b.kind==='EXTRA'?'补款':'',b.car_title,b.owner_name,b.member_name,b.id,b.events?.find(e=>e.data?.parcel_id)?.data.parcel_id,billStatus[b.status],
+   const matches=!q||[b.title,b.kind==='EXTRA'?'补款':'',b.car_title,b.owner_name,b.member_name,b.id,b.events?.find(e=>e.data?.parcel_id)?.data.parcel_id,billStateLabel(b),
     owner&&billOpen(b)?'待收款':'',b.status==='REJECTED'?'已驳回 待付款':'',b.status==='PAID'?'已核款 已付款':'',b.overdue?'已逾期':'',
     ...(b.lines||[]).map(l=>l.member)].some(v=>String(v||'').toLowerCase().includes(q));
    const statusMatch=f==='ALL'||f==='OPEN'&&billOpen(b)||f==='ACTIVE'&&billActive(b)||f==='DUE'&&['UNPAID','REJECTED','PENDING_REVIEW'].includes(b.status)||f==='OVERDUE'&&b.overdue||b.status===f;
