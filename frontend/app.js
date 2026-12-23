@@ -60,6 +60,8 @@ async function start(){
  if(!me?.uid)throw Error('身份服务没有返回账号编号');
  if(!me.nickname){const nick=el('input',{id:'nick',maxlength:32,placeholder:'你的拼车群昵称'});panel(el('h1',{},'设置昵称'),...field('公开昵称',nick),button('保存',async()=>{const value=nick.value.trim();if(!value)throw Error('请输入昵称');await rpc('profile',{nickname:value});await start();},'primary'));return;}
  const url=new URL(location.href), invite=url.searchParams.get('invite'), id=url.searchParams.get('car');
+ const transfer=url.searchParams.get('transfer');
+ if(transfer&&typeof transferInvite==='function'){await transferInvite(transfer);return;}
  if(invite){try{const joined=await b2Rpc('join',{invite});await detail(joined.id);}catch(err){panel(el('h1',{},'无法打开邀请'),el('p',{},err.message),button('返回我的车次',home,'primary'));}return;}
  if(id){try{await detail(id);}catch(err){panel(el('h1',{},'无法打开车次'),el('p',{},err.message),button('返回我的车次',home,'primary'));}return;}
  await home();
@@ -434,7 +436,7 @@ async function home(requested){
  const blank=text=>el('p',{class:'empty'},icon('car'),text);
  if(ownerMode){
   panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-   el('div',{class:'home-top'},pageTitle('我创建的车次',home,toolButton('add','创建车次',()=>createForm(),'primary')),homeTasks(view)),
+   el('div',{class:'home-top'},pageTitle('我创建的车次',home,toolButton('add','创建车次',()=>createForm(),'primary')),homeTasks(view),typeof transferPage==='function'?button('转位审核',()=>transferPage(view),'quiet'):null),
    notificationBox,el('div',{class:'switch-sections'},el('div',{class:'follow-owner'},
     groups.mine.length?groups.mine.map(groupCard):blank('还没有创建车次，点击上方「创建车次」开车。')))));
   rememberList();loadCarThumbnails();return;
@@ -456,7 +458,7 @@ async function home(requested){
   carSection=id;thumbObserver?.disconnect();loadCarThumbnails();
  });
  panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view)),
+  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view),typeof transferPage==='function'?button('我的转位',()=>transferPage(view),'quiet'):null),
   notificationBox,sections));
  rememberList();loadCarThumbnails();
 }
