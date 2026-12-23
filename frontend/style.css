@@ -780,3 +780,9 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .home-tasks button.transfer-task.has-tasks{background:var(--soft);color:var(--accent)}
 .transfer-task.has-tasks strong{font-weight:700}
 .transfer-task svg{width:16px;height:16px}
+.transfer-fees,.transfer-fee{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.transfer-fee{padding:12px 0;border-top:1px solid var(--line);font-size:15px}
+.transfer-fee span{font-weight:600;color:var(--accent)}
+.transfer-fee small{color:var(--muted);line-height:1.5}
+.transfer-fee input{width:100%;min-height:44px;margin:0}
+.transfer-choice label:has(input:disabled){color:var(--muted)}

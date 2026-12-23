@@ -1,6 +1,8 @@
 # CardLink Web 版本和提交
 
-2026-12-24，E1.6.3 转位提醒。首页待办数量和站内消息按身份区分，消息打开申请成功后才读。先预演并安装 E1.6.3 消息增量，再从主分支发布原 `/web-c2/`。本次发布结果以对应 GitHub PR 记录为准。[说明与验收](WEB_E1.6_转位管理.md)
+2026-12-24，E1.6.4 和 E1.6.5 合并为一次发布。补款分摊与双方确认、已到货小卡和期限提醒随转位更新。先执行 E1.6.5 预演和正式增量，再部署主分支静态文件。发布结果以对应 GitHub PR 为准。[说明与验收](WEB_E1.6_转位管理.md)
+
+2026-12-24，E1.6.3 转位提醒。首页待办数量和站内消息按身份区分，消息打开申请成功后才读。先预演并安装 E1.6.3 消息增量，再从主分支发布原 `/web-c2/`。已通过 [PR #19](https://github.com/chenliuru/CardLink-Web/pull/19) 和 [PR #20](https://github.com/chenliuru/CardLink-Web/pull/20) 发布，主分支 989a771a，托管版本 cardlink-web-c24-043。[说明与验收](WEB_E1.6_转位管理.md)
 
 2026-12-23，E1.6 转位试用版已从 [PR #16](https://github.com/chenliuru/CardLink-Web/pull/16) 的合并提交 [bc905421](https://github.com/chenliuru/CardLink-Web/commit/bc90542181da5b4f26d6d461618efa3a52fe8088) 发布至原 /web-c2/，托管版本 cardlink-web-c24-040。E1.6a/b 两段数据库预演与迁移、权限及 17 个文件部署核对通过，139 项自动测试及集成回归通过。用户已开始内测。E1.6.1 邀请链接展示及复制修复已从 [PR #17](https://github.com/chenliuru/CardLink-Web/pull/17) 发布（57845880，托管版本 cardlink-web-c24-041，2026-12-23 22:59），17 个静态文件上传成功，线上版本及资源核验通过。E1.6.2 审核按钮对比度修复已从 [PR #18](https://github.com/chenliuru/CardLink-Web/pull/18) 发布（5a200dc8，托管版本 cardlink-web-c24-042），仅前端，无数据库迁移。详见 [转位管理](WEB_E1.6_转位管理.md)。
 
