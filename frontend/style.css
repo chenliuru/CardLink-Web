@@ -767,5 +767,8 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .transfer-quote,.transfer-choice,.transfer-share{display:grid;gap:10px;min-width:0}
 .transfer-quote .ledger-card{grid-template-columns:minmax(0,1fr) auto;align-items:start}
 .transfer-quote .ledger-card small{grid-column:1/-1;overflow-wrap:anywhere}
-.transfer-share input{width:100%;min-width:0}
+.transfer-share textarea{width:100%;min-width:0;resize:vertical;overflow-wrap:anywhere;word-break:break-all;font-size:14px;line-height:1.5}
+.transfer-created{display:grid;gap:12px;min-width:0}
+.transfer-created h2,.transfer-created p{margin:0}
+.transfer-copy-status{font-size:14px;color:var(--ink);margin:0;overflow-wrap:anywhere}
 .transfer-choice label{padding:8px 0}
