@@ -1,0 +1,102 @@
+'use strict';
+// E1.6 pilot: no transfer of unsettled extras or arrived cards.
+const transferState={INVITED:'待接位',REVIEW:'待车主审核',APPROVED:'已通过',REJECTED:'已驳回',WITHDRAWN:'已撤回',EXPIRED:'已过期'};
+const transferPayment={DUE:'待付款',SETTLED:'原车员已付款',FREE:'无需付款',UNBILLED:'未出账，锁车后付款'};
+async function transferRpc(action,p={}){
+ const read=['list','quote','invite.preview'].includes(action);
+ const res=await db.rpc('cl_web_e16b',{p_action:action,p:read?p:{...p,commandId:crypto.randomUUID()}});
+ if(res.error)throw Error(res.error.message||'转位服务暂不可用，请重试');
+ return res.data;
+}
+function transferEligible(o){
+ return o.status==='ACTIVE'&&(o.state==='formed'||o.state==='partial_cancelled'||(o.locked_at&&o.state==='locked'))
+  &&o.cards.length&&!o.cards.some(c=>c.arrival_id||c.parcel_id||['STOCK','REQUESTED','PACKED','SENT','DONE'].includes(c.stage));
+}
+function transferLink(token){
+ const u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('transfer',token);return u.href;
+}
+function transferQuote(quote){
+ if(!Array.isArray(quote)||!quote.length)throw Error('费用明细缺失，请重新发起');
+ const total=quote.reduce((sum,q)=>sum+Number(q.payable_cents),0);
+ return el('div',{class:'transfer-quote'},
+  quote.map(q=>el('div',{class:'ledger-card'},el('strong',{},q.member),el('span',{},'卡价 '+cash(q.card_cents)),
+   el('span',{},transferPayment[q.payment]||'待核对'),el('small',{},q.payment==='UNBILLED'?'预计 '+cash(q.card_cents)+'，锁车后出账':'接位应付 '+cash(q.payable_cents)+(q.payment==='DUE'&&q.due_at?' · 截止 '+formatTime(q.due_at):'')))),
+  el('strong',{},'当前需承担的已出账卡款 '+cash(total)),
+  quote.some(q=>q.payment==='UNBILLED')?el('small',{},'未出账金额不包含在上述合计中。'):null);
+}
+function transferShare(token){
+ const link=transferLink(token),field=input('transfer-invite-link',link,'text',{readonly:true,'aria-label':'转位邀请链接'});
+ return el('div',{class:'transfer-share'},field,button('复制邀请链接',async()=>{
+  try{await navigator.clipboard.writeText(link);tell('邀请链接已复制');}catch{field.focus();field.select();tell('请选择并复制链接');}
+ },'quiet'),el('small',{},'链接仅供接位人使用，48 小时内有效；接位后仍需车主审核。'));
+}
+async function transferStart(o){
+ if(!transferEligible(o))throw Error('当前订单不支持转位');
+ const account=me,checks=o.cards.map((c,i)=>el('input',{type:'checkbox',id:'transfer-card-'+i,value:c.name}));
+ const selection=el('div',{class:'transfer-choice'},checks.map((check,i)=>el('label',{class:'consent',for:check.id},check,o.cards[i].name+' · '+cash(o.cards[i].cents))));
+ if(!await askDialog({title:'选择要转位的小卡',message:o.title+' · 第'+o.set_no+'套。转位通过前，原认领及账单保持不变。',summary:selection,confirmLabel:'核对费用',validate:()=>checks.some(c=>c.checked)?null:'至少选择一张小卡'}))return;
+ const members=checks.filter(c=>c.checked).map(c=>c.value);
+ const quote=await transferRpc('quote',{claimId:o.id,members});
+ if(me!==account)return;
+ if(!await askDialog({title:'确认转位费用',message:'请核对所选小卡及接位人需承担的费用。未付补款及已到货小卡暂不能转位。',summary:transferQuote(quote),confirmLabel:'生成邀请'}))return;
+ if(me!==account)return;
+ await transferRpc('create',{claimId:o.id,members,expectedQuote:quote});
+ await transferPage('member');tell('邀请已生成，请复制链接发给接位人。');
+}
+async function transferInvite(token){
+ const account=me;
+ setPageMode('app');setMainArea('orders','member');
+ const back=button('返回转位记录',()=>transferPage('member'),'quiet');
+ let data;
+ try{data=await transferRpc('invite.preview',{invite:token});}
+ catch(err){if(me===account)panel(pageTitle('转位邀请'),el('p',{role:'alert'},err.message),back);return;}
+ if(me!==account)return;
+ panel(pageTitle('确认接位',()=>transferInvite(token)),
+  el('div',{class:'ledger-detail'},el('h2',{},data.car+' · 第'+data.set_no+'套'),el('p',{},'转出车员：'+data.source),el('small',{},'有效期至 '+formatTime(data.expires_at)),transferQuote(data.quote),
+   el('p',{},'接位后需由车主审核。审核通过前不会变更归属或账单。'),
+   button('确认接位并提交审核',async()=>{
+    if(me!==account)return;
+    if(!await askDialog({title:'确认接位？',message:'你确认承担上述费用，待车主审核通过后生效。',summary:transferQuote(data.quote),confirmLabel:'确认接位'}))return;
+    if(me!==account)return;
+    await transferRpc('accept',{invite:token,expectedQuote:data.quote});
+    route();await transferPage('member');tell('已提交，等待车主审核。');
+   },'primary'),back));
+}
+async function transferPage(view=preferredRole()){
+ const account=me,owner=view==='owner';
+ const rows=await transferRpc('list',{view});
+ if(me!==account)return;
+ if(!Array.isArray(rows))throw Error('转位记录未加载，请重试');
+ const refresh=()=>transferPage(view);
+ const entries=rows.map(x=>{
+  const actions=el('div',{class:'ledger-actions'});
+  const status=transferState[x.state]||'待核对';
+  const detail=el('div',{class:'ledger-detail'},el('p',{},'原车员：'+x.source+(x.target?' · 接位人：'+x.target:'')),
+   el('small',{},'发起 '+formatTime(x.created_at)+' · 邀请截止 '+formatTime(x.expires_at)),
+   Array.isArray(x.quote)&&x.quote.length?transferQuote(x.quote):el('p',{},'缺少费用明细，不能审核通过。'),
+   x.decision_note?el('p',{},'审核说明：'+x.decision_note):null,
+   !owner&&x.is_source&&x.invite&&x.state==='INVITED'?transferShare(x.invite):null,actions);
+  if(owner&&x.state==='REVIEW'){
+   if(Array.isArray(x.quote)&&x.quote.length)actions.append(button('审核通过',async()=>{
+    if(!await askDialog({title:'审核通过并转位？',message:'通过后小卡归属及卡款账单将同时更新，保留原付款历史。',summary:transferQuote(x.quote),confirmLabel:'确认通过'}))return;
+    if(me!==account)return;
+    await transferRpc('approve',{id:x.id,expectedQuote:x.quote});await refresh();tell('转位已通过，归属与账单已更新。');
+   },'primary'));
+   actions.append(button('驳回',async()=>{
+    const note=await askDialog({title:'驳回转位？',message:'原认领和账单保持不变。',reasonLabel:'驳回原因',confirmLabel:'确认驳回',danger:true});
+    if(!note||me!==account)return;
+    await transferRpc('reject',{id:x.id,note});await refresh();tell('已驳回。');
+   },'quiet'));
+  }
+  if(!owner&&x.is_source&&['INVITED','REVIEW'].includes(x.state))actions.append(button('撤回申请',async()=>{
+   if(!await askDialog({title:'撤回转位？',message:'邀请将失效，原认领及账单保持不变。',confirmLabel:'确认撤回'}))return;
+   if(me!==account)return;
+   await transferRpc('withdraw',{id:x.id});await refresh();tell('已撤回。');
+  },'quiet'));
+  return orderRow(x.car+' · 第'+x.set_no+'套',x.members.join('、'),'',status,['INVITED','REVIEW'].includes(x.state)?'live-tag':'muted-tag',detail,owner?x.state==='REVIEW':x.state==='INVITED'&&x.is_source);
+ });
+ route();setPageMode('app');setMainArea('orders',view);
+ panel(pageTitle(owner?'转位审核':'我的转位',refresh,button(owner?'返回订单管理':'返回我的小卡',()=>ordersPage(view),'quiet')),
+  el('p',{class:'ledger-note'},owner?'所有接位申请须经车主审核方可生效。':'从「我的小卡」展开有效认领发起转位。过期后可重新发起。'),
+  el('section',{class:'ledger-group'},entries.length?entries:el('p',{class:'empty'},'暂无转位记录。')));
+}

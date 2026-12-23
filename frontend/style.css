@@ -762,3 +762,10 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .export-actions{display:flex;gap:4px}
 .export-button{white-space:nowrap}
 @media(max-width:360px){.export-choices{grid-template-columns:1fr}}
+
+/* E1.6 transfer review and invitation, matching existing ledger styles. */
+.transfer-quote,.transfer-choice,.transfer-share{display:grid;gap:10px;min-width:0}
+.transfer-quote .ledger-card{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.transfer-quote .ledger-card small{grid-column:1/-1;overflow-wrap:anywhere}
+.transfer-share input{width:100%;min-width:0}
+.transfer-choice label{padding:8px 0}

@@ -10,7 +10,7 @@ function orderProgress(order,card){
 }
 function stageFor(order,card){
  if(order.status==='SQUEEZED')return '已被挤';
- if(order.status==='MOVED')return '已顺延';
+ if(order.status==='MOVED')return order.cancel_reason==='TRANSFER'?'已转位':'已顺延';
  if(order.cancel_reason==='CUTOFF')return '截车取消';
  return orderStages[card.stage]||'待核对';
 }
@@ -128,6 +128,7 @@ async function ordersPage(view=preferredRole(),options={}){
  query.addEventListener('input',draw);
  setPageMode('app');route();setMainArea('orders',view);
  panel(pageTitle(owner?'订单管理':'我的小卡',refresh,typeof exportQuick==='function'?exportQuick(view,owner?['orders','summary','arrival','stock']:['orders','arrival','stock'],()=>({carId:car.value||null,history:status.value==='HISTORY',scope:{orderCards:exportRows.map(({order,cards})=>({id:order.id,names:cards.map(c=>c.name)}))}})):null),
+  typeof transferPage==='function'?button(owner?'转位审核':'我的转位',()=>transferPage(view),'quiet'):null,
   numberingUnavailable?el('p',{class:'ledger-note',role:'status'},'暂时无法核对发布时间，重名车次未编号。请刷新后重试。'):null,
   el('div',{class:'ledger-filters'},el('div',{class:'search-field'},icon('find'),query),car,person,status),
   el('div',{class:'ledger-bar'},by,reset),summary,
@@ -152,6 +153,7 @@ function orderEntry(o,cards,title,view,refresh,focus){
  for(const id of parcels)actions.append(button('发货单 · '+all.filter(c=>c.parcel_id===id).map(c=>c.name).join('、'),()=>messageParcelPage(id,[view]),'quiet'));
  if(active&&o.locked_at)actions.append(button('采购进度',()=>fulfillmentPage(o.car_id),'quiet'));
  if(view==='member'&&all.some(c=>c.stage==='STOCK'))actions.append(button('查看囤货',()=>shippingPage('stock','ALL',all.find(c=>c.stage==='STOCK').arrival_id),'quiet'));
+ if(view==='member'&&typeof transferEligible==='function'&&transferEligible(o))actions.append(button('发起转位',()=>transferStart(o),'quiet'));
  if(o.can_cancel)actions.append(button('取消认领',async()=>{
   const reason=await askDialog({title:'取消整笔认领？',message:'将取消这笔认领的全部 '+all.length+' 张小卡。已付款记录会保留，系统不会自动退款。',
    summary:el('div',{},o.title+' · 第'+o.set_no+'套 · '+o.person+' · '+all.map(c=>c.name).join('、')),
@@ -160,7 +162,7 @@ function orderEntry(o,cards,title,view,refresh,focus){
   await b2Rpc('orders.cancel',{view,carId:o.car_id,claimId:o.id,revision:o.revision,reason,commandId:crypto.randomUUID()});
   try{await refresh();tell('认领已取消，可在「取消与变动」查看。');}catch{tell('已取消，请刷新订单。');}
  },'quiet'));
- const reason={CUTOFF:'截车时未成车',SET_REDUCED:'车主减套'}[o.cancel_reason]||o.cancel_reason;
+ const reason={CUTOFF:'截车时未成车',SET_REDUCED:'车主减套',TRANSFER:'转位审核通过'}[o.cancel_reason]||o.cancel_reason;
  const content=el('div',{class:'ledger-detail'},el('small',{},'订单号 '+o.id+' · '+formatTime(o.created_at)),
   cards.length!==all.length?el('p',{},'筛选命中 '+cards.length+' 张，以下为整笔认领。'):null,lines,
   !active&&reason?el('p',{},'变动原因 · '+reason):null,actions);

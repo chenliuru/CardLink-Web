@@ -12,7 +12,7 @@ const CardLinkExport=(()=>{
  const liveBill=b=>b.status!=='CANCELLED'&&Number(b.active_cents)>0;
  const effectivePaid=b=>b.status==='PAID'?Math.min(Number(b.active_cents),Number(b.confirmed_cents||0)):0;
  const parcelState=p=>p.state==='CANCELLED'?'已取消':p.received_at?'已完成':p.state==='SHIPPED'?'已发货':p.state==='PACKED'?'已打包':p.state==='QUOTE'?'待确定费用':p.pay&& !['PAID','NO_PAYMENT'].includes(p.pay)?bill[p.pay]||'补邮中':'待打包';
- const orderState=o=>active(o)?'有效':o.status==='SQUEEZED'?'被挤':o.status==='MOVED'?'已顺延':o.cancel_reason==='CUTOFF'?'截车取消':'已取消';
+ const orderState=o=>active(o)?'有效':o.status==='SQUEEZED'?'被挤':o.status==='MOVED'?(o.cancel_reason==='TRANSFER'?'已转位':'已顺延'):o.cancel_reason==='CUTOFF'?'截车取消':'已取消';
  function sheets(data,view,selected,opts={}){
   if(!['owner','member'].includes(view)||selected.some(k=>!keys(view).includes(k)))throw Error('无权导出所选内容');
   if(!data||!['cars','orders','bills','parcels'].every(k=>Array.isArray(data[k])))throw Error('导出数据不完整，请重试');
@@ -45,7 +45,7 @@ const CardLinkExport=(()=>{
    add('board',['车次','套号','套状态',...members],rows);
    add('members',['车次','成员',...numbers.map(n=>'第'+n+'套'),'已认领','可认领空位'],trans);
   }
-  add('orders',['车次',peer,'订单编号','套号','认领成员','张数','原始卡款（元）','状态','认领时间','取消时间','取消原因','关联账单编号'],orders.map(o=>[title(o.car_id,o.title),o.person,o.id,o.set_no,o.cards.map(c=>c.name).join('、'),o.cards.length,yuan(o.cards.reduce((s,c)=>s+Number(c.cents),0)),orderState(o),date(o.created_at),date(o.cancelled_at),o.cancel_reason==='CUTOFF'?'截车':o.cancel_reason||'',[...new Set(o.cards.map(c=>c.bill_id).filter(Boolean))].join('、')]),[6]);
+  add('orders',['车次',peer,'订单编号','套号','认领成员','张数','原始卡款（元）','状态','认领时间','取消时间','取消原因','关联账单编号'],orders.map(o=>[title(o.car_id,o.title),o.person,o.id,o.set_no,o.cards.map(c=>c.name).join('、'),o.cards.length,yuan(o.cards.reduce((s,c)=>s+Number(c.cents),0)),orderState(o),date(o.created_at),date(o.cancelled_at),o.cancel_reason==='CUTOFF'?'截车':o.cancel_reason==='TRANSFER'?'转位审核通过':o.cancel_reason||'',[...new Set(o.cards.map(c=>c.bill_id).filter(Boolean))].join('、')]),[6]);
   for(const [key,kind] of [['card','CARD'],['extra','EXTRA'],['postage','SHIPPING']]){
    const status=b=>voidParcels.has(b.parcel_id)?'发货单已取消':bill[b.status]||b.status;
    add(key,['车次',peer,'费用名称','账单编号','原始金额（元）','当前有效金额（元）','历史确认金额（元）','有效已核款（元）','待付（元）','待核款（元）','同单抵扣（元）','状态','创建时间','付款截止','核款时间','付款批次编号','发货单编号','说明','驳回说明'],bills.filter(b=>b.kind===kind).map(b=>{
