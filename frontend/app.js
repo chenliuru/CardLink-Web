@@ -464,10 +464,10 @@ function input(id,value='',type='text',extra={}){return el('input',{id,type,valu
 function select(id,choices,selected){const node=el('select',{id},choices.map(([v,t])=>el('option',{value:v},t)));node.value=selected||choices[0][0];return node;}
 function textArea(id,v='',max=2000){return el('textarea',{id,maxlength:max,rows:3},v);}
 function dateInput(value){const d=new Date(value||Date.now()+7*86400000);return new Date(d.getTime()+8*3600000).toISOString().slice(0,16);}
-async function imageData(file,maxEdge=1000){
+async function imageData(file,maxEdge=1000,maxLength=450000){
  if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>15*1024*1024)throw Error('请选择15MB以内的 JPG、PNG 或 WebP 图片');
  const url=URL.createObjectURL(file);
- try{const img=new Image();img.src=url;await img.decode();const ratio=Math.min(1,maxEdge/Math.max(img.width,img.height));const cvs=document.createElement('canvas');cvs.width=Math.max(1,Math.round(img.width*ratio));cvs.height=Math.max(1,Math.round(img.height*ratio));const ctx=cvs.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cvs.width,cvs.height);ctx.drawImage(img,0,0,cvs.width,cvs.height);for(let q=.88;q>=.28;q-=.08){const data=cvs.toDataURL('image/jpeg',q);if(data.length<=450000)return data;}throw Error('图片压缩后仍过大，请换一张图片');}
+ try{const img=new Image();img.src=url;await img.decode();const ratio=Math.min(1,maxEdge/Math.max(img.width,img.height));const cvs=document.createElement('canvas');cvs.width=Math.max(1,Math.round(img.width*ratio));cvs.height=Math.max(1,Math.round(img.height*ratio));const ctx=cvs.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cvs.width,cvs.height);ctx.drawImage(img,0,0,cvs.width,cvs.height);for(let q=.88;q>=.28;q-=.08){const data=cvs.toDataURL('image/jpeg',q);if(data.length<=maxLength)return data;}throw Error('图片压缩后仍过大，请换一张图片');}
  finally{URL.revokeObjectURL(url);}
 }
 // Only pricing fields are carried into a new car using a price template.

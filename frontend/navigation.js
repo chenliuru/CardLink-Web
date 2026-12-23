@@ -150,7 +150,7 @@ function openFinder(){
  const options=[
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
-  ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式'),null,'info'],
+  ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式 微信 支付宝'),null,'info'],
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['车次','待办事项','首页 工作台',()=>home(activeRole)],
   ['车主管理','订单管理','车员 认领明细 订单号 取消认领 已到货 待收款',()=>ordersPage('owner')],
@@ -178,7 +178,7 @@ function openFinder(){
   ['车主管理','待打包','待办 包裹',()=>shippingPage('owner','待打包')],
   ['车主管理','待发货','待办 已打包 包裹',()=>shippingPage('owner','已打包')],
   ['车主管理','车主发货','打包 发货申请 收件信息 物流 快递单号 快递公司 自动识别 更正物流 地址 补邮核款',()=>shippingPage('owner')],
-  ['车主管理','设置收款信息','收款码 收款方式',paymentSettingsPage],
+  ['车主管理','设置收款信息','收款码 收款方式 微信 支付宝',paymentSettingsPage],
   ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
  ].filter(([group])=>group==='车次'||group==='消息'||(owner?group==='车主管理':group!=='车主管理'));
  function finish(fn){dialog.close();return fn();}

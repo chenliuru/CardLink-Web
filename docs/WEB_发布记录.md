@@ -1,5 +1,7 @@
 # CardLink Web 版本和提交
 
+E1.3 多张收款码支持车主批量添加、命名、单张更换或移除，以及车员按名称切换。需先预演、升级收款设置及接口，再更新原 `/web-c2/`。上一版 E1.2.1 已从 [PR #12](https://github.com/chenliuru/CardLink-Web/pull/12) 发布至 `cardlink-web-c24-037`。仅使用模拟图片、地址和付款。[说明与验收](WEB_C2_开发记录.md#e13-多张收款码)
+
 E1.2.1 取消双端「待私下处理」提醒、筛选和操作，保留原凭证、取消历史和同单抵扣。仅更新原 `/web-c2/` 静态前端，无数据库变更。上一版 E1.2 已从 [PR #11](https://github.com/chenliuru/CardLink-Web/pull/11) 发布至 `cardlink-web-c24-036`。继续使用模拟地址和模拟付款。[说明与验收](WEB_C2_开发记录.md#e121-简化账单和发货单)
 
 E1.2 新增车主待收款跟进和批量催款。按车员合并站内提醒，账单有变动时重新核对，保留手动提醒历史。先预演并更新数据库，再发布至原 `/web-c2/`。上一版 E1.1 已从 [PR #10](https://github.com/chenliuru/CardLink-Web/pull/10) 发布至 `cardlink-web-c24-035`。继续使用模拟地址和模拟付款。[说明与验收](WEB_C2_开发记录.md#e12-批量催款与未付款跟进)
