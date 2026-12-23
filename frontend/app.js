@@ -193,7 +193,7 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 const notificationNames={
- TRANSFER_INVITED:'转位邀请待接位',TRANSFER_EXPIRED:'转位邀请已过期，可重新发起',
+ TRANSFER_CONFIRM:'请确认转位补款分配',TRANSFER_INVITED:'转位邀请待接位',TRANSFER_EXPIRED:'转位邀请已过期，可重新发起',
  TRANSFER_REVIEW:'有转位申请待审核',TRANSFER_ACCEPTED:'对方已接位，等待车主审核',
  TRANSFER_APPROVED:'转位已通过',TRANSFER_REJECTED:'转位已驳回',
  TRANSFER_WITHDRAWN:'原车员已撤回转位',TRANSFER_CANCELLED:'转位已撤回，无需审核',

@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUU
 const fixture=require('./ledger-fixture.cjs'),read=n=>fs.readFileSync(__dirname+'/../frontend/'+n,'utf8');
 test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner approval, orders and invoices',async t=>{
  const {db,one,login,rpc,sql}=await fixture(t);
- for(const n of ['e12','e13','e15','e16a','e16b','e163'])await db.exec(sql(n));
+ for(const n of ['e12','e13','e15','e16a','e16b','e163','e165'])await db.exec(sql(n));
  const c=id(),h=id();
  await db.query("insert into cl_web_cars(id,owner_uid,request_id,title,artist,description,set_count,total_cents,members,price_mode,seat_rule,return_rule,cutoff,storage_days,storage_mode) values($1,'o',gen_random_uuid(),'模拟车','团','',1,350,'[{\"name\":\"A\",\"price_cents\":100},{\"name\":\"B\",\"price_cents\":250}]','manual','queue','before_formed',now()+interval '1 day',30,'separate')",[c]);
  await db.query("insert into cl_web_sets(car_id,set_no,state) values($1,1,'open')",[c]);
@@ -19,8 +19,8 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  let copied=[],denyCopy=false,failList=false;
  Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async v=>{if(denyCopy)throw Error('clipboard denied');copied.push(v);}}});
  d.execCommand=()=>false;
- w.stub={rpc:async(name,{p_action,p})=>{try{if(failList&&name==='cl_web_e16b'&&p_action==='list')throw Error('list unavailable');return {data:await rpc(name.replace('cl_web_',''),p_action,p)}}catch(e){return {error:{message:e.message}}}}};
- w.eval(['car-flow.js','billing.js','orders.js','transfer.js','navigation.js','app.js'].map(read).join('\n')+`
+ w.stub={rpc:async(name,{p_action,p})=>{try{if(failList&&name==='cl_web_e165'&&p_action==='list')throw Error('list unavailable');return {data:await rpc(name.replace('cl_web_',''),p_action,p)}}catch(e){return {error:{message:e.message}}}}};
+ w.eval(['car-flow.js','billing.js','extra.js','orders.js','transfer.js','navigation.js','app.js'].map(read).join('\n')+`
  db=window.stub;window.role=(uid)=>{clearNav();me={uid,nickname:uid};};window.inbox=inboxPage;window.task=async view=>panel(transferTask(view,(await unreadMessages(view)).transfer_count));window.orders=ordersPage;window.transfers=transferPage;window.invite=transferInvite;window.busy=()=>working;
  `);
  const q=s=>d.querySelector(s),text=()=>q('#app').textContent;
@@ -76,7 +76,7 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  assert.match(text(),/已通过/);assert.equal(await active(original),250);
  assert.equal((await feed('owner')).transfer_count,0);
  await role('b');await w.inbox('member');assert.match(text(),/转位已通过/);await open();
- assert.match(text(),/转位详情/);assert.match(text(),/已通过/);assert(!q('.ledger-actions button'));
+ assert.match(text(),/转位详情/);assert.match(text(),/已通过/);assert(![...d.querySelectorAll('.ledger-actions button')].some(b=>b.textContent==='审核通过'));
  await w.orders('member');assert.match(text(),/A/);assert.equal(await one("select active_cents v from cl_web_bills where user_uid='b'"),100);
  await w.invite(token);assert.match(text(),/邀请无效/);
  await role('a');await w.orders('member',{status:'HISTORY'});assert.match(text(),/已转位/);
@@ -94,4 +94,41 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  await click([...d.querySelectorAll('.message-open')].find(b=>b.textContent.includes('转位已通过')).textContent);
  assert.equal(d.querySelectorAll('#app details.order-row').length,1);assert(!q('.transfer-share'));
  assert.match(text(),/已通过/);assert.equal((await feed('member')).rows[0].kind,'TRANSFER_INVITED');
+ // Start again after arrival and a manually allocated fee, merge into the recipient's seat.
+ await w.inbox('member');await open();await click('撤回申请');await finish('确认撤回');
+ await role('o');
+ const fee={carId:c,claimIds:[h],title:'模拟运费',dueAt:'2099-01-01',method:'person',basis:'unit',price:655};
+ const plan=await rpc('e11','extra.preview',fee);
+ await rpc('e11','extra.issue',{...fee,expected:plan,amounts:{[plan[0].ref]:655}});
+ await db.query(`insert into cl_web_arrivals(car_id,claim_id,owner_uid,user_uid,member_name,arrived_at,storage_due_at)
+   values($1,$2,'o','a','B',now(),now()+interval '30 days')`,[c,h]);
+ await role('a');await w.orders('member');await click('发起转位');q('#transfer-card-0').click();await finish('核对费用');
+ for(let i=0;i<160&&!q('dialog[open]');i++)await new Promise(r=>setTimeout(r,10));
+ assert.match(q('dialog').textContent,/囤货至/);assert.match(q('dialog').textContent,/待车主分配/);
+ await finish('生成邀请');
+ const key=new URL(q('#transfer-invite-link').value).searchParams.get('transfer');
+ await role('b');await w.invite(key);await click('确认接位并提交审核');await finish('确认接位');
+ const tid=await one("select id v from cl_web_transfers where state='REVIEW'");
+ const focus=async (uid,view='member')=>{await role(uid);await w.transfers(view,{focus:tid});};
+ await focus('o','owner');assert.match(text(),/待分配补款/);assert(!text().includes('审核通过'));
+ await click('分配补款');
+ q('#fee-0').value='6.56';await click('发送给双方确认',q('dialog'));
+ assert.match(q('.action-error').textContent,/超过/);
+ q('#fee-0').value='2.34';q('#fee-0').dispatchEvent(new w.Event('input'));
+ assert.match(q('dialog').textContent,/原车员保留 ¥4.21/);
+ await finish('发送给双方确认');assert.match(text(),/待双方确认/);
+ for(const u of ['a','b']){
+  await focus(u);assert.match(text(),/待我确认/);assert.match(text(),/接位人应付合计 ¥4.84/);
+  if(u==='b')assert(!text().includes('原车员保留'));
+  await click('确认补款分配');await finish('确认金额');
+ }
+ await focus('o','owner');await click('审核通过');await finish('确认通过');
+ assert.match(text(),/已通过/);
+ await focus('b');await click('查看关联账单');assert.match(text(),/转位关联账单/);
+ assert.equal(d.querySelectorAll('.bill-card').length,2);assert.match(text(),/模拟运费/);
+ await click('返回转位');assert.match(text(),/转位详情/);
+ assert.equal(await one("select user_uid v from cl_web_arrivals where member_name='B'"),'b');
+ assert.equal(await one("select count(*)::int v from cl_web_claims where status='ACTIVE'"),1);
+ assert.equal(await one("select active_cents v from cl_web_bills where user_uid='a' and kind='EXTRA'"),421);
+ assert.equal(await one("select active_cents v from cl_web_bills where user_uid='b' and kind='EXTRA'"),234);
 });
