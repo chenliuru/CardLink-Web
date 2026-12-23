@@ -152,7 +152,7 @@ function orderEntry(o,cards,title,view,refresh,focus){
  if(active&&o.locked_at)actions.append(button('采购进度',()=>fulfillmentPage(o.car_id),'quiet'));
  if(view==='member'&&all.some(c=>c.stage==='STOCK'))actions.append(button('查看囤货',()=>shippingPage('stock','ALL',all.find(c=>c.stage==='STOCK').arrival_id),'quiet'));
  if(o.can_cancel)actions.append(button('取消认领',async()=>{
-  const reason=await askDialog({title:'取消整笔认领？',message:'将取消这笔认领的全部 '+all.length+' 张小卡。已付款项请私下处理。',
+  const reason=await askDialog({title:'取消整笔认领？',message:'将取消这笔认领的全部 '+all.length+' 张小卡。已付款记录会保留，系统不会自动退款。',
    summary:el('div',{},o.title+' · 第'+o.set_no+'套 · '+o.person+' · '+all.map(c=>c.name).join('、')),
    reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});
   if(!reason)return;
@@ -162,8 +162,7 @@ function orderEntry(o,cards,title,view,refresh,focus){
  const reason={CUTOFF:'截车时未成车',SET_REDUCED:'车主减套'}[o.cancel_reason]||o.cancel_reason;
  const content=el('div',{class:'ledger-detail'},el('small',{},'订单号 '+o.id+' · '+formatTime(o.created_at)),
   cards.length!==all.length?el('p',{},'筛选命中 '+cards.length+' 张，以下为整笔认领。'):null,lines,
-  !active&&reason?el('p',{},'变动原因 · '+reason):null,
-  all.some(c=>c.resolution==='PENDING')?el('p',{class:'bill-warning'},'有款项待私下处理，请查看卡款账单。'):null,actions);
+  !active&&reason?el('p',{},'变动原因 · '+reason):null,actions);
  const stages=[...new Set(cards.map(c=>stageFor(o,c)))];
  const amount=cards.reduce((n,c)=>n+Number(c.cents),0);
  return orderRow(title+' · 第'+o.set_no+'套',cards.map(c=>c.name).join('、'),

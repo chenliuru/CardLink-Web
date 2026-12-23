@@ -1,5 +1,7 @@
 # CardLink Web 版本和提交
 
+E1.2.1 取消双端「待私下处理」提醒、筛选和操作，保留原凭证、取消历史和同单抵扣。仅更新原 `/web-c2/` 静态前端，无数据库变更。上一版 E1.2 已从 [PR #11](https://github.com/chenliuru/CardLink-Web/pull/11) 发布至 `cardlink-web-c24-036`。继续使用模拟地址和模拟付款。[说明与验收](WEB_C2_开发记录.md#e121-简化账单和发货单)
+
 E1.2 新增车主待收款跟进和批量催款。按车员合并站内提醒，账单有变动时重新核对，保留手动提醒历史。先预演并更新数据库，再发布至原 `/web-c2/`。上一版 E1.1 已从 [PR #10](https://github.com/chenliuru/CardLink-Web/pull/10) 发布至 `cardlink-web-c24-035`。继续使用模拟地址和模拟付款。[说明与验收](WEB_C2_开发记录.md#e12-批量催款与未付款跟进)
 
 E1.1 批量补款支持按订单选人、分摊、逐人调整和同名费用复核，修复补款凭证驳回后无法重交的问题。先预演并更新数据库，再将静态包发布至原 `/web-c2/`。上一版 E1.0.2 已从 [PR #9](https://github.com/chenliuru/CardLink-Web/pull/9) 发布至 `cardlink-web-c24-034`。沿用模拟地址和模拟付款。[说明与验收](WEB_C2_开发记录.md#e11-批量补款)
