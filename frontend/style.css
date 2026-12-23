@@ -773,3 +773,10 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 .transfer-created h2,.transfer-created p{margin:0}
 .transfer-copy-status{font-size:14px;color:var(--ink);margin:0;overflow-wrap:anywhere}
 .transfer-choice label{padding:8px 0}
+
+/* Keep transfer counts separate from the unread badge and payment totals. */
+.home-tasks button.transfer-task{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:8px;padding:8px 10px;border-radius:10px;background:transparent;color:var(--muted);font-size:14px}
+.transfer-task strong{margin-left:auto;font-weight:500}
+.home-tasks button.transfer-task.has-tasks{background:var(--soft);color:var(--accent)}
+.transfer-task.has-tasks strong{font-weight:700}
+.transfer-task svg{width:16px;height:16px}

@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUU
 const fixture=require('./ledger-fixture.cjs'),read=n=>fs.readFileSync(__dirname+'/../frontend/'+n,'utf8');
 test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner approval, orders and invoices',async t=>{
  const {db,one,login,rpc,sql}=await fixture(t);
- for(const n of ['e12','e13','e15','e16a','e16b'])await db.exec(sql(n));
+ for(const n of ['e12','e13','e15','e16a','e16b','e163'])await db.exec(sql(n));
  const c=id(),h=id();
  await db.query("insert into cl_web_cars(id,owner_uid,request_id,title,artist,description,set_count,total_cents,members,price_mode,seat_rule,return_rule,cutoff,storage_days,storage_mode) values($1,'o',gen_random_uuid(),'模拟车','团','',1,350,'[{\"name\":\"A\",\"price_cents\":100},{\"name\":\"B\",\"price_cents\":250}]','manual','queue','before_formed',now()+interval '1 day',30,'separate')",[c]);
  await db.query("insert into cl_web_sets(car_id,set_no,state) values($1,1,'open')",[c]);
@@ -21,7 +21,7 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  d.execCommand=()=>false;
  w.stub={rpc:async(name,{p_action,p})=>{try{if(failList&&name==='cl_web_e16b'&&p_action==='list')throw Error('list unavailable');return {data:await rpc(name.replace('cl_web_',''),p_action,p)}}catch(e){return {error:{message:e.message}}}}};
  w.eval(['car-flow.js','billing.js','orders.js','transfer.js','navigation.js','app.js'].map(read).join('\n')+`
- db=window.stub;window.role=(uid)=>{clearNav();me={uid,nickname:uid};};window.orders=ordersPage;window.transfers=transferPage;window.invite=transferInvite;window.busy=()=>working;
+ db=window.stub;window.role=(uid)=>{clearNav();me={uid,nickname:uid};};window.inbox=inboxPage;window.task=async view=>panel(transferTask(view,(await unreadMessages(view)).transfer_count));window.orders=ordersPage;window.transfers=transferPage;window.invite=transferInvite;window.busy=()=>working;
  `);
  const q=s=>d.querySelector(s),text=()=>q('#app').textContent;
  const click=async(label,scope=d)=>{
@@ -50,6 +50,16 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  assert(!q('#transfer-invite-link'));assert(!text().includes('审核通过并转位'));
  await role('o');await w.orders('owner');assert(!text().includes('发起转位'));await click('转位审核');
  assert.match(text(),/待车主审核/);
+ await w.task('owner');assert.match(text(),/1 笔待审核/);
+ await click(q('.transfer-task').textContent);assert.equal(q('.section-tabs [aria-current]').dataset.key,'pending');
+ await w.inbox('owner');
+ const feed=view=>rpc('c24','notifications.listRole',{view});
+ const open=()=>click(q('.message-open').textContent);
+ assert.match(q('.message-open').textContent,/查看转位申请/);
+ failList=true;await open();assert.equal((await feed('owner')).rows.length,1);
+ failList=false;await open();
+ assert.match(text(),/转位详情/);assert(q('details[open]'));
+ assert.equal((await feed('owner')).rows.length,0);assert.equal((await feed('owner')).transfer_count,1);
  // The ledger action reset must not override the approval button's primary background.
  const approve=[...d.querySelectorAll('.ledger-actions button')].find(b=>b.textContent==='审核通过');
  const reject=[...d.querySelectorAll('.ledger-actions button')].find(b=>b.textContent==='驳回');
@@ -64,7 +74,10 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  assert(1.05/(luminance(accent.slice(1).match(/../g).map(v=>parseInt(v,16)))+.05)>=4.5,'approval text contrast');
  await click('审核通过');await finish('确认通过');
  assert.match(text(),/已通过/);assert.equal(await active(original),250);
- await role('b');await w.orders('member');assert.match(text(),/A/);assert.equal(await one("select active_cents v from cl_web_bills where user_uid='b'"),100);
+ assert.equal((await feed('owner')).transfer_count,0);
+ await role('b');await w.inbox('member');assert.match(text(),/转位已通过/);await open();
+ assert.match(text(),/转位详情/);assert.match(text(),/已通过/);assert(!q('.ledger-actions button'));
+ await w.orders('member');assert.match(text(),/A/);assert.equal(await one("select active_cents v from cl_web_bills where user_uid='b'"),100);
  await w.invite(token);assert.match(text(),/邀请无效/);
  await role('a');await w.orders('member',{status:'HISTORY'});assert.match(text(),/已转位/);
  assert.equal(await one("select count(*)::int v from cl_web_claims where status='ACTIVE'"),2);
@@ -76,4 +89,9 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  const second=q('#transfer-invite-link').value;assert.notEqual(second,link);assert(new URL(second).searchParams.get('transfer'));
  denyCopy=false;await click('复制邀请链接');assert.equal(copied.at(-1),second);assert.match(text(),/邀请链接已复制/);
  assert.equal(await one("select count(*)::int v from cl_web_transfers where state='INVITED'"),1);
+ failList=false;await w.task('member');assert.match(text(),/1 笔进行中/);
+ await w.inbox('member');assert.equal(d.querySelectorAll('.message-open').length,2);
+ await click([...d.querySelectorAll('.message-open')].find(b=>b.textContent.includes('转位已通过')).textContent);
+ assert.equal(d.querySelectorAll('#app details.order-row').length,1);assert(!q('.transfer-share'));
+ assert.match(text(),/已通过/);assert.equal((await feed('member')).rows[0].kind,'TRANSFER_INVITED');
 });

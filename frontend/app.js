@@ -193,6 +193,10 @@ function partitionCars(cars){
  return {mine,participated,invited,owners:[...owners.values()]};
 }
 const notificationNames={
+ TRANSFER_INVITED:'转位邀请待接位',TRANSFER_EXPIRED:'转位邀请已过期，可重新发起',
+ TRANSFER_REVIEW:'有转位申请待审核',TRANSFER_ACCEPTED:'对方已接位，等待车主审核',
+ TRANSFER_APPROVED:'转位已通过',TRANSFER_REJECTED:'转位已驳回',
+ TRANSFER_WITHDRAWN:'原车员已撤回转位',TRANSFER_CANCELLED:'转位已撤回，无需审核',
  PAYMENT_REMINDER:'车主提醒你查看待付款账单',
  CUTOFF_CANCELLED:'已截车，未成车的认领已取消',
  STOCK_SOON:'囤货将在 3 天内到期',STOCK_EXPIRED:'囤货已到期',BILL_OVERDUE:'账单已逾期，请模拟付款',
@@ -200,6 +204,7 @@ const notificationNames={
 function messageTarget(n){
  const p=n.payload||{};
  if(!Object.hasOwn(notificationNames,n.kind))return null;
+ if(n.kind.startsWith('TRANSFER_'))return p.transfer_id?'transfer':null;
  if(n.kind==='PAYMENT_REMINDER')return p.bill_ids?.length?'bill':null;
  if(n.kind==='CUTOFF_CANCELLED')return p.claim_id?'order':null;
  if(n.kind.startsWith('STOCK_'))return p.arrival_id?'stock':null;
@@ -216,6 +221,7 @@ function messageDetail(title,allLabel,showAll,refresh,content){
 async function openMessage(n,view){
  const target=messageTarget(n);
  if(!target)throw Error('这条消息没有关联单据。');
+ if(target==='transfer')return transferPage(view,{focus:n.payload.transfer_id});
  if(target==='order')return ordersPage('member',{query:n.payload.claim_id,status:'HISTORY',focus:n.payload.claim_id});
  if(target==='stock')return shippingPage('stock','ALL',n.payload.arrival_id);
  if(target==='parcel'){
@@ -332,7 +338,7 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
   box.replaceChildren(el('div',{class:'car-line'},el('h2',{},inbox?'未读消息':'最近消息'),all),...rows.map(n=>{
    const target=messageTarget(n),title=Object.hasOwn(notificationNames,n.kind)?notificationNames[n.kind]:n.kind;
    const receipt=n.kind==='SHIP_RECEIVED'&&target==='parcel';
-   const label=target==='order'?'认领记录':target==='stock'?'囤货':receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
+   const label=target==='transfer'?'转位申请':target==='order'?'认领记录':target==='stock'?'囤货':receipt?'已完成的发货单':target==='parcel'&&n.kind!=='SHIP_FEE'?'发货单':target==='batch'?'合并付款':'账单';
    let subject=n.payload?.label||'';
    if(n.kind==='BILL_OVERDUE'&&n.payload?.bill_id){
     const suffix=' · '+n.payload.bill_id.slice(0,8);
@@ -358,7 +364,7 @@ async function viewingOwnCarAsMember(c){
  if(typeof c.is_participant==='boolean')return c.is_participant;
  return (await b2Rpc('list')).some(row=>row.id===c.id&&row.is_owner&&row.is_participant);
 }
-function homeTasks(view){
+function homeTasks(view,feed){
  const owner=view==='owner';
  const bar=el('div',{class:'todo-list four-tasks','aria-live':'polite'});
  function task(key,title,unit,open){
@@ -406,6 +412,7 @@ function homeTasks(view){
    receive?receipts().catch(()=>failed(receive)):null]);
  }
  // Each request updates only its own panel, even if the user has switched roles.
+ if(typeof transferTask==='function')box.append(transferTask(view,feed?.transfer_count));
  void load();
  return box;
 }
@@ -436,7 +443,7 @@ async function home(requested){
  const blank=text=>el('p',{class:'empty'},icon('car'),text);
  if(ownerMode){
   panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-   el('div',{class:'home-top'},pageTitle('我创建的车次',home,toolButton('add','创建车次',()=>createForm(),'primary')),homeTasks(view),typeof transferPage==='function'?button('转位审核',()=>transferPage(view),'quiet'):null),
+   el('div',{class:'home-top'},pageTitle('我创建的车次',home,toolButton('add','创建车次',()=>createForm(),'primary')),homeTasks(view,feed)),
    notificationBox,el('div',{class:'switch-sections'},el('div',{class:'follow-owner'},
     groups.mine.length?groups.mine.map(groupCard):blank('还没有创建车次，点击上方「创建车次」开车。')))));
   rememberList();loadCarThumbnails();return;
@@ -458,7 +465,7 @@ async function home(requested){
   carSection=id;thumbObserver?.disconnect();loadCarThumbnails();
  });
  panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view),typeof transferPage==='function'?button('我的转位',()=>transferPage(view),'quiet'):null),
+  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view,feed)),
   notificationBox,sections));
  rememberList();loadCarThumbnails();
 }

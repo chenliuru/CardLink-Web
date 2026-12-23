@@ -54,6 +54,10 @@ function preferredRole(groups){
  return groups?.mine.length&&!groups.participated.length&&!groups.invited.length&&!groups.owners.length?'owner':'member';
 }
 function showFeedState(feed){
+ if(Number.isInteger(feed.transfer_count)&&typeof updateTransferTask==='function'){
+  const entry=document.querySelector('.home-tasks .transfer-task');
+  if(entry&&entry.dataset.view===activeRole)updateTransferTask(entry,feed.transfer_count);
+ }
  setUnread(feed.rows.length>0);
  otherUnread=!!feed.other_unread;
  const other=document.querySelector('.role-switch [aria-pressed="false"]');
@@ -153,6 +157,8 @@ function openFinder(){
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式 微信 支付宝'),null,'info'],
   ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
   ['车次','待办事项','首页 工作台',()=>home(activeRole)],
+  ['车主管理','转位审核','待办 接位 审批 驳回 转位记录',()=>transferPage('owner')],
+  ['小卡','我的转位','接位 邀请 撤回 转位记录',()=>transferPage('member')],
   ['车主管理','订单管理','车员 认领明细 订单号 取消认领 已到货 待收款',()=>ordersPage('owner')],
   ['小卡','我的小卡','认领 车主 订单号 取消认领 已发货 已收货',()=>ordersPage('member')],
   ['小卡','未到货的小卡','未到货 在途 待到货',()=>ordersPage('member',{status:'WAITING'})],
