@@ -1,8 +1,9 @@
 """Run from repository root with Playwright Python and Chromium, offline."""
-import json, subprocess, pathlib, os
+import json, subprocess, pathlib, os, sys
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlsplit
-db=subprocess.Popen(['node','tests/e166-browser-db.cjs'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+self_claim='--self' in sys.argv
+db=subprocess.Popen(['node','tests/e166-browser-db.cjs']+(['--self'] if self_claim else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 actors=json.loads(db.stdout.readline())
 base='https://cardlink.test/web-c2/'
 pw=sync_playwright().start()
@@ -32,7 +33,7 @@ def render(role,w):
     page.on('pageerror',lambda exc:errors.append((role,str(exc))))
     page.goto(base)
     return page
-o,a,b=[render(*s) for s in [('owner',375),('source',390),('target',320)]]
+
 def tap(p,t):p.get_by_text(t,exact=True).filter(visible=True).last.click()
 def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
@@ -41,7 +42,56 @@ def chk(p,t):assert t in p.locator('body').inner_text(),t
 def openrow(p):
     hit(p,'details.order-row:not([open]) summary')
 
-try:
+def own_car():
+    page=render('owner',320)
+    wait(page,'我创建的车次')
+    hit(page,'[data-role=member]')
+    tap(page,'认领自己的车次')
+    hit(page,'.finder-item')
+    wait(page,'选择认领数量')
+    page.reload()
+    wait(page,'选择认领数量')
+    assert not page.locator('[data-key=manage]').count()
+    hit(page,'[aria-label="甲增加数量"]')
+    tap(page,'确认认领')
+    tap(page,'确认提交')
+    wait(page,'认领成功')
+    nav(page,'car')
+    wait(page,'我创建并参与的')
+    assert page.locator('.car-card').count()==1
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    nav(page,'orders')
+    wait(page,'1 张有效')
+    hit(page,'[data-role=owner]')
+    nav(page,'car')
+    hit(page,'.car-card')
+    hit(page,'[data-key=manage]')
+    page.locator('.lock-set-choice').check()
+    tap(page,'锁车并生成账单')
+    tap(page,'确认锁车并封存')
+    wait(page,'自动生成 1 笔')
+    hit(page,'[data-role=member]')
+    nav(page,'bill')
+    openrow(page)
+    tap(page,'上传付款凭证')
+    page.locator('dialog input[type=file]').set_input_files({
+        'name':'test.png','mimeType':'image/png','buffer':page.locator('footer').screenshot()})
+    wait(page,'更换模拟付款截图')
+    tap(page,'提交待核款')
+    wait(page,'待核款')
+    hit(page,'[data-role=owner]')
+    wait(page,'核款工作台')
+    openrow(page)
+    tap(page,'核款通过')
+    tap(page,'确认通过')
+    wait(page,'核款已通过')
+    hit(page,'[data-role=member]')
+    wait(page,'已确认付款')
+    assert not errors,errors
+    print('PASS E1.6.7 owner purchases as member, then reviews in owner mode')
+
+def transfers():
+    o,a,b=[render(*s) for s in [('owner',375),('source',390),('target',320)]]
     wait(a,"我的小卡")
     nav(a,'orders')
     wait(a,'模拟转位验收')
@@ -236,6 +286,8 @@ try:
     assert not errors,errors
     print('PASS E1.6.6 three mobile sessions')
 
+try:
+    own_car() if self_claim else transfers()
 finally:
     browser.close()
     pw.stop()

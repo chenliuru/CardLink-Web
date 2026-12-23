@@ -3,12 +3,13 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fixture=require('./ledger-fixture.cjs');
 
-test('E1.6.6 synthetic three-party acceptance and complete rollback',async t=>{
+test('E1.6.6/7 three-party transfer, owner self-claim and complete rollback',async t=>{
  const {db,sql,one}=await fixture(t);
  for(const n of ['e12','e13','e15','e16a','e16b','e163','e165'])await db.exec(sql(n));
  // Exercise the same transaction-local subjects as the CloudBase smoke script.
  await db.exec("create or replace function auth.uid() returns text language sql as $$select current_setting('request.jwt.claims')::jsonb->>'sub'$$");
  await db.exec(sql('e166-smoke'));
+ await db.exec(sql('e167-smoke'));
  for(const table of ['cars','transfers','bills','arrivals','d2_parcels','payment_batches','payment_proofs','notifications','payment_settings']){
   assert.equal(await one('select count(*)::int v from cl_web_'+table),0,table);
  }

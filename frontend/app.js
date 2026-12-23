@@ -102,7 +102,7 @@ async function e1Rpc(action,p={}){
 }
 async function carRpc(action,p={}){const res=await db.rpc('cl_web_b1',{p_action:action,p});if(res.error)throw Error(res.error.message||'车次服务暂不可用');return res.data;}
 async function b2Rpc(action,p={}){const res=await db.rpc('cl_web_b2',{p_action:action,p});if(res.error){const e=res.error;const message=e.message||e.details||e.hint||'B2 车次服务暂不可用';throw Error(e.code?message+' ['+e.code+']':message);}return res.data;}
-function route(id){const u=new URL(location.href),v=u.searchParams.get('v');u.search='';if(v)u.searchParams.set('v',v);if(id)u.searchParams.set('car',id);history.replaceState(null,'',u.href);}
+function route(id,asMember=false){const u=new URL(location.href),v=u.searchParams.get('v');u.search='';if(v)u.searchParams.set('v',v);if(id)u.searchParams.set('car',id);if(asMember)u.searchParams.set('view','member');history.replaceState(null,'',u.href);}
 function formatTime(value){return new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});}
 const cash=n=>CardLinkCars.money(n);
 // B2 list is sorted by publication (cars.created_at DESC, id), unlike
@@ -361,6 +361,9 @@ function homeMessages(messages,inbox=false,view=preferredRole()){
 // Older detail responses may omit is_participant.
 async function viewingOwnCarAsMember(c){
  if(!c.is_owner||preferredRole()!=='member')return false;
+ // The first claim has no membership record yet. Keep the selected view on reload.
+ const params=new URL(location.href).searchParams;
+ if(memberCar===c.id||(params.get('car')===c.id&&params.get('view')==='member'))return true;
  if(typeof c.is_participant==='boolean')return c.is_participant;
  return (await b2Rpc('list')).some(row=>row.id===c.id&&row.is_owner&&row.is_participant);
 }
@@ -448,6 +451,7 @@ async function home(requested){
     groups.mine.length?groups.mine.map(groupCard):blank('还没有创建车次，点击上方「创建车次」开车。')))));
   rememberList();loadCarThumbnails();return;
  }
+ const hasOwnCars=groups.mine.some(c=>Number(c.set_count)>0);
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
   return el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
@@ -456,7 +460,7 @@ async function home(requested){
  groups.participated.forEach(car=>{const key=car.is_owner?'self:'+me.uid:car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.is_owner?'我创建并参与的':car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
  const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
  const choices=[
-  ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank('还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
+  ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank(hasOwnCars?'还没有参与的车次。点击上方「认领自己的车次」，或打开其他车主的邀请链接。':'还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
   ['owners','我的车主',null,el('div',{},known.length?known:blank('跟车后，可在这里查看该车主的其他车次。'))]
  ];
  if(groups.invited.length)choices.push(['invited','受邀',groups.invited.length,el('div',{class:'follow-owner'},groups.invited.map(groupCard))]);
@@ -465,7 +469,8 @@ async function home(requested){
   carSection=id;thumbObserver?.disconnect();loadCarThumbnails();
  });
  panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view,feed)),
+  el('div',{class:'home-top'},pageTitle('我的车次',home,
+   hasOwnCars?button('认领自己的车次',()=>openFinder(true),'quiet self-claim'):null),homeTasks(view,feed)),
   notificationBox,sections));
  rememberList();loadCarThumbnails();
 }
@@ -576,7 +581,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
  }
  const displayName=(cl,seat=false)=>!cl?'':cl.user_name+(cl.is_mine?'（我）':'')+
   (seat&&!cl.is_mine&&repeated.has(cl.user_name)?' · '+cl.id.slice(0,8):'');
- route(id);setMainArea('car',c.is_owner?'owner':'member');const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
+ route(id,asMember);setMainArea('car',c.is_owner?'owner':'member');if(asMember)memberCar=id;const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
  const claimFor=(setNo,name)=>active.find(x=>x.set_no===setNo&&x.member_ids.includes(name));
