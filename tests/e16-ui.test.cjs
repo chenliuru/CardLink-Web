@@ -13,6 +13,7 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  const active=bid=>one("select active_cents v from cl_web_bills where id=$1",bid);
  const dom=new JSDOM(read('index.html'),{url:'https://example.test/web-c2/index.html?v=pilot',runScripts:'outside-only'}),w=dom.window,d=w.document;
  t.after(()=>w.close());w.scrollTo=()=>{};
+ const style=d.createElement('style');style.textContent=read('style.css');d.head.append(style);
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
  let copied=[],denyCopy=false,failList=false;
@@ -48,7 +49,20 @@ test('E1.6 pilot DOM + database: member selects cards, invitation preview, owner
  assert.equal(await active(original),350);
  assert(!q('#transfer-invite-link'));assert(!text().includes('审核通过并转位'));
  await role('o');await w.orders('owner');assert(!text().includes('发起转位'));await click('转位审核');
- assert.match(text(),/待车主审核/);await click('审核通过');await finish('确认通过');
+ assert.match(text(),/待车主审核/);
+ // The ledger action reset must not override the approval button's primary background.
+ const approve=[...d.querySelectorAll('.ledger-actions button')].find(b=>b.textContent==='审核通过');
+ const reject=[...d.querySelectorAll('.ledger-actions button')].find(b=>b.textContent==='驳回');
+ assert(approve&&!approve.disabled&&reject);
+ const primary=w.getComputedStyle(approve),secondary=w.getComputedStyle(reject);
+ assert.equal(primary.background,'var(--accent)');assert.equal(primary.color,'rgb(255, 255, 255)');
+ assert.equal(primary.minHeight,'44px');assert.equal(primary.marginTop,'0px');
+ assert.equal(secondary.background,'var(--soft)');assert.notEqual(secondary.color,primary.color);
+ const accent=w.getComputedStyle(d.documentElement).getPropertyValue('--accent').trim();
+ const luminance=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ assert.match(accent,/^#[0-9a-f]{6}$/i);
+ assert(1.05/(luminance(accent.slice(1).match(/../g).map(v=>parseInt(v,16)))+.05)>=4.5,'approval text contrast');
+ await click('审核通过');await finish('确认通过');
  assert.match(text(),/已通过/);assert.equal(await active(original),250);
  await role('b');await w.orders('member');assert.match(text(),/A/);assert.equal(await one("select active_cents v from cl_web_bills where user_uid='b'"),100);
  await w.invite(token);assert.match(text(),/邀请无效/);
