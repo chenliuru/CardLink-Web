@@ -1,6 +1,7 @@
 -- E1.6.3 installation rehearsal. Always roll back, including scheduled rows.
 do $preview$
 declare before_feed text:=pg_get_functiondef('public.cl_web_c24(text,jsonb)'::regprocedure);
+ before_acl aclitem[]:=(select proacl from pg_proc where oid='public.cl_web_c24(text,jsonb)'::regprocedure);
  before_trigger oid:=to_regprocedure('public.cl_web_e163_notice()');
 begin
  begin
@@ -29,6 +30,8 @@ begin
   then raise exception '转位或消息接口版本不匹配，未更新';end if;
  lock table public.cl_web_transfers in share row exclusive mode;
  execute replace(replace(feed,roles,owner_roles),marker,counts||marker);
+ -- CloudBase may grant anon directly, beyond PUBLIC. Preserve all logged-in grants.
+ revoke execute on function public.cl_web_c24(text,jsonb) from anon;
  create index cl_e163_subject on public.cl_web_notifications((payload->>'transfer_id'))
    where payload ? 'transfer_id' and not suspended;
 
@@ -81,6 +84,7 @@ end;
  exception when sqlstate 'ZX163' then null;
  end;
  if before_feed is distinct from pg_get_functiondef('public.cl_web_c24(text,jsonb)'::regprocedure)
+   or before_acl is distinct from (select proacl from pg_proc where oid='public.cl_web_c24(text,jsonb)'::regprocedure)
    or before_trigger is distinct from to_regprocedure('public.cl_web_e163_notice()')::oid
   then raise exception '预演回滚异常';end if;
 end $preview$;

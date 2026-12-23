@@ -22,11 +22,17 @@ test('E1.6.3 transactional notices, expiry, role split, read-all, retries and ta
   const req={invite:x.invite,expectedQuote:x.expectedQuote,commandId:id()};
   await tr('accept',req);await tr('accept',req);
  };
+ // Reproduce the legacy direct grant in addition to the authenticated role.
+ await db.exec('grant execute on function public.cl_web_c24(text,jsonb) to anon');
+ const permission=role=>one("select has_function_privilege($1::name,'public.cl_web_c24(text,jsonb)','execute') v",role);
  const prior=await make(),def="select pg_get_functiondef('public.cl_web_c24(text,jsonb)'::regprocedure) v",old=await one(def);
  const total=()=>one("select count(*)::int v from cl_web_notifications where payload ? 'transfer_id'");
  assert(sql('e163-preview').includes(sql('e163').split('do $upgrade$')[1].split('end $upgrade$;')[0]));
  await db.exec(sql('e163-preview'));assert.equal(await one(def),old);assert.equal(await total(),0);
+ assert.equal(await permission('anon'),true);
  await db.exec(sql('e163'));await db.exec(sql('e163'));await db.exec(sql('e163-preview'));
+ assert.equal(await permission('anon'),false);assert.equal(await permission('authenticated'),true);
+ await db.exec('set role anon');await assert.rejects(feed(),/permission denied/);await db.exec('reset role');
  assert.equal(await total(),1);assert.deepEqual(await kinds(),[]);assert.equal((await feed()).transfer_count,1);
  assert.equal(await one("select has_function_privilege('authenticated','public.cl_web_e163_notice()','execute') v"),false);
  await db.exec('set role authenticated');
