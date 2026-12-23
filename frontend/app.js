@@ -130,11 +130,17 @@ function groupCard(c){
  const thumb=el('div',{class:'car-thumb','data-car-id':c.id,'data-revision':c.revision,'data-title':c.title},'加载卡面…');
  const closed=Number(c.set_count)===0,ended=Date.parse(c.cutoff)<=Date.now();
  const cutoff=formatTime(c.cutoff).replace(/:\d\d$/,'');
- return el('button',{class:'car-card',type:'button',onClick:()=>run(()=>detail(c.id,false,'board','manage',null,name))},thumb,
+ const action=closed||ended?'查看排表':Number(c.formed_count)+Number(c.locked_count)>=Number(c.set_count)?'查看空位':'去认领';
+ const open=()=>{
+  if(c.memberListing)memberCar=c.id;
+  return detail(c.id,false,'board','manage',null,name);
+ };
+ return el('button',{class:'car-card',type:'button',onClick:()=>run(open)},thumb,
   el('div',{class:'car-card-info'},el('div',{class:'car-card-heading'},el('strong',{},name),
    el('span',{class:'tag '+(closed||ended?'muted-tag':'live-tag')},closed?'已取消':ended?'已截车':'未截车')),
    el('p',{},(c.is_invited&&!c.followed_owner_ref&&!c.is_participant&&!c.is_owner?c.owner_name+' · ':'')+c.artist+' · '+c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
-   el('small',{},closed?'已停止认领':cutoff+' 截车')),icon('go'));
+   el('small',{},closed?'已停止认领':cutoff+' 截车'),
+   c.memberListing?el('span',{class:'claim-link'},action,icon('go')):null),c.memberListing?null:icon('go'));
 }
 // Only cache the picture, never claims, invites or permissions. Key by session object,
 // so a late response from another login cannot fill this account's cache.
@@ -440,6 +446,7 @@ async function home(requested){
  for(const owner of groups.owners)owner.cars=numbered(owner.cars);
  const rememberList=()=>homeLists.set(root.firstElementChild,{account:me,cars,until:performance.now()+60000});
  const view=requested||preferredRole(groups),ownerMode=view==='owner';
+ const fromOwner=navUser===me&&activeRole==='owner'&&!ownerMode;
  const feed=await unreadMessages(view).catch(()=>null);
  route();setMainArea('car',view);if(feed)showFeedState(feed);
  const notificationBox=feed?homeMessages(feed.rows,false,view):button('未能加载消息，点击重试',inboxPage,'quiet');
@@ -451,7 +458,11 @@ async function home(requested){
     groups.mine.length?groups.mine.map(groupCard):blank('还没有创建车次，点击上方「创建车次」开车。')))));
   rememberList();loadCarThumbnails();return;
  }
- const hasOwnCars=groups.mine.some(c=>Number(c.set_count)>0);
+ // Number before grouping so duplicate titles keep the owner's publication order.
+ const now=Date.now();
+ const ended=c=>Number(c.set_count)===0||Date.parse(c.cutoff)<=now;
+ const created=groups.mine.slice().sort((a,b)=>Number(ended(a))-Number(ended(b)));
+ const hasOwnCars=created.length>0;
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
   return el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
@@ -460,17 +471,19 @@ async function home(requested){
  groups.participated.forEach(car=>{const key=car.is_owner?'self:'+me.uid:car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.is_owner?'我创建并参与的':car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
  const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
  const choices=[
-  ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank(hasOwnCars?'还没有参与的车次。点击上方「认领自己的车次」，或打开其他车主的邀请链接。':'还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
+  ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank(hasOwnCars?'还没有参与的车次。点「我创建的」选择车次认领，或打开其他车主的邀请链接。':'还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
+  ...(hasOwnCars?[['created','我创建的',created.length,el('div',{class:'follow-owner created-cars'},
+   created.map(c=>groupCard({...c,memberListing:true})))]]:[]),
   ['owners','我的车主',null,el('div',{},known.length?known:blank('跟车后，可在这里查看该车主的其他车次。'))]
  ];
  if(groups.invited.length)choices.push(['invited','受邀',groups.invited.length,el('div',{class:'follow-owner'},groups.invited.map(groupCard))]);
- if(!choices.some(x=>x[0]===carSection))carSection=groups.participated.length?'joined':groups.invited.length?'invited':known.length?'owners':'joined';
+ if(hasOwnCars&&(fromOwner||(!carSection&&!groups.participated.length&&!ended(created[0]))))carSection='created';
+ if(!choices.some(x=>x[0]===carSection))carSection=groups.participated.length?'joined':groups.invited.length?'invited':known.length?'owners':hasOwnCars?'created':'joined';
  const sections=switchSections(choices,carSection,'车次分组',id=>{
   carSection=id;thumbObserver?.disconnect();loadCarThumbnails();
  });
  panel(el('div',{class:'home-layout'+(notificationBox?' with-news':'')},
-  el('div',{class:'home-top'},pageTitle('我的车次',home,
-   hasOwnCars?button('认领自己的车次',()=>openFinder(true),'quiet self-claim'):null),homeTasks(view,feed)),
+  el('div',{class:'home-top'},pageTitle('我的车次',home),homeTasks(view,feed)),
   notificationBox,sections));
  rememberList();loadCarThumbnails();
 }

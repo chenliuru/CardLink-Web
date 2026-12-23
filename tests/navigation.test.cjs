@@ -716,14 +716,14 @@ test('E1.5 export center shares role-scoped sheets and bill shortcut uses curren
 
 test('E1.6.7 unjoined own car opens for purchase from home and finder without owner controls',async t=>{
  const {w,q,many,click,find,text,calls}=mount();t.after(()=>w.close());
- await w.draw('owner');assert(!q('.self-claim'));
- await click('[data-role=member]');assert(q('.self-claim'));
- assert.doesNotMatch(text(),/冬季特典/);
+ await w.draw('owner');assert(!q('[data-key=created]'));
+ await click('[data-role=member]');assert(q('[data-key=created][aria-current]'));
+ assert.match(text(),/冬季特典/);
  const count=calls.filter(x=>x==='list').length;
- await click('.self-claim');assert.equal(many('.finder-item').length,1);
- assert.match(q('.finder-item').textContent,/冬季特典/);
+ await click('[data-key=joined]');assert.doesNotMatch(text(),/冬季特典/);
+ await click('[data-key=created]');assert.equal(many('.created-cars .car-card').length,1);
  assert.equal(calls.filter(x=>x==='list').length,count);
- await click('.finder-item');
+ await click('.claim-link');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
  await click('.back-line .icon-only');assert(q('.claim-section'));
  await click('.detail-tools button');assert(!q('.d1-progress-actions'));
@@ -731,4 +731,35 @@ test('E1.6.7 unjoined own car opens for purchase from home and finder without ow
  await click('[data-role=member]');await find('购买','认领自己的车次');await click('.finder-item');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
  assert(!calls.includes('claims.confirm'));
+});
+
+test('E1.6.8 own cars include unjoined and ended cars without mixing joined counts or permissions',async t=>{
+ const {w,q,many,click,text}=mount();t.after(()=>w.close());
+ let own=[];
+ augment(w,{
+  list:async(p,next)=>{
+   const [other,mine]=await next();
+   own=[{...mine,id:'past',cutoff:'2020-01-01T00:00:00Z'},mine,
+    {...mine,id:'mine2',is_participant:true},{...mine,id:'gone',set_count:0,title:'已取消测试'}];
+   return [...own,other,{...other,id:'invited',is_participant:false,followed_owner_ref:null,is_invited:true}];
+  },
+  detail:async(p,next)=>own.find(c=>c.id===p.id)||await next()
+ });
+ await w.draw('member');
+ assert.equal(many('.car-card').length,2);
+ await click('[data-key=created]');
+ assert.deepEqual(many('.car-card-heading strong').map(x=>x.textContent),['冬季特典（2）','冬季特典（1）','冬季特典（3）','已取消测试']);
+ assert.deepEqual(many('.claim-link').map(x=>x.textContent),['去认领','去认领','查看排表','查看排表']);
+ for(const [i,msg] of [[2,'已截车'],[3,'已取消']]){
+  await click(many('.claim-link')[i]);assert(text().includes(msg));
+  assert(!q('.claim-section'));assert(!q('[data-key=manage]'));
+  await click('.back-line button');assert(q('[data-key=created][aria-current]'));
+ }
+ await click('[data-key=joined]');assert.equal(many('.car-card').length,2);
+ await click('[data-key=invited]');assert.equal(many('.car-card').length,1);
+});
+test('E1.6.8 member without own cars keeps normal groups',async t=>{
+ const {w,q,many}=mount();t.after(()=>w.close());
+ augment(w,{list:async(p,next)=>(await next()).filter(c=>!c.is_owner)});
+ await w.draw('member');assert(!q('[data-key=created]'));assert.equal(many('.car-card').length,2);
 });
