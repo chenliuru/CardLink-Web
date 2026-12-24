@@ -37,10 +37,20 @@ const CardLinkExport=(()=>{
     const cardNames=new Set(c.members.map(m=>m.name)),seats=new Map();
     for(const o of data.orders.filter(o=>o.car_id===c.id&&active(o)))for(const card of o.cards)seats.set(o.set_no+'|'+card.name,o.person);
     const visible=c.sets.filter(s=>opts.history||s.state!=='cancelled'),byNo=new Map(visible.map(s=>[s.no,s]));
-    const val=(s,m)=>!s||!cardNames.has(m)?'不适用':seats.get(s.no+'|'+m)||(s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位');
+    const vacant=(s,m)=>!seats.has(s.no+'|'+m)&&(s.state==='open'||s.state==='locked'&&s.accept_vacancies===true);
+    const val=(s,m)=>{
+     if(!s||!cardNames.has(m))return '不适用';
+     const key=s.no+'|'+m;
+     if(seats.has(key)){
+      const name=seats.get(key)||'已认领';
+      return ['空位','已取消','已封存','不适用'].includes(name.trim())?'车员：'+name:name;
+     }
+     if(s.state==='cancelled'||s.state==='partial_cancelled')return '已取消';
+     return vacant(s,m)?'空位':'已封存';
+    };
     const carTitle=title(c.id,c.title);
     for(const s of visible)rows.push([carTitle,s.no,set[s.state]+(s.accept_vacancies?' · 空位开放':''),...members.map(m=>val(s,m))]);
-    for(const m of c.members)trans.push([carTitle,m.name,...numbers.map(n=>val(byNo.get(n),m.name)),visible.filter(s=>seats.has(s.no+'|'+m.name)).length,visible.filter(s=>val(s,m.name)==='空位').length]);
+    for(const m of c.members)trans.push([carTitle,m.name,...numbers.map(n=>val(byNo.get(n),m.name)),visible.filter(s=>seats.has(s.no+'|'+m.name)).length,visible.filter(s=>vacant(s,m.name)).length]);
    }
    add('board',['车次','套号','套状态',...members],rows);
    add('members',['车次','成员',...numbers.map(n=>'第'+n+'套'),'已认领','可认领空位'],trans);

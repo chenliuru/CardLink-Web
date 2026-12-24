@@ -119,7 +119,7 @@ function setMainArea(area,view=preferredRole()){
   }
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
    el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
-   el('div',{class:'account-menu'},el('strong',{},me.nickname),owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,button('重新读取个人资料',start,'quiet'),logout));
+   el('div',{class:'account-menu'},el('strong',{},me.nickname),owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
   bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button'),account);
   document.body.classList.add('has-nav');

@@ -1,5 +1,9 @@
 # CardLink Web 版本和提交
 
+2026-12-24 E1.7.4 封闭内测修复。登录页和车主、车员账户菜单可查看内测与隐私说明。修复昵称“空位”在按成员排表被同时统计为已认领和空位的问题，页面、认领预览和导出统一区分昵称与状态。基于 [#28](https://github.com/chenliuru/CardLink-Web/pull/28)，仅更新原 /web-c2/ 静态资源，回退版本 049，无数据库迁移。检查页脚、app.js、navigation.js、export-data.js、style.css 的 e1-7-4-20261224 版本。托管结果见对应 PR。
+
+本地 npm test 149/149 及集成回归通过。tests/e17-browser.py 验证隐私入口、手动复制邀请、另一模拟账号打开及认领后刷新、两张排表工作表读回。tests/e166-browser.py --self 验证切换身份、自购、锁车出账及模拟核款，默认场景验证三会话转位、改价重确认、撤回和驳回。未读取线上用户数据。详见[验收清单](WEB_需求与验收追踪.md#当前内测顺序)。
+
 2026-12-24 E1.7.3 移除「生成分享图」，保留实时排表、邀请链接和 Excel。只更新原 `/web-c2/` 的静态文件，无数据库变更。上一版为 [048](https://github.com/chenliuru/CardLink-Web/pull/27#issuecomment-8031338316)，本版发布结果见对应 PR。[变更与验收](WEB_E1.7_分享图.md)
 
 2026-12-24 E1.7.2 成车图按原套号展示满员套及锁车进度，合并 [#26](https://github.com/chenliuru/CardLink-Web/pull/26) 的缺位分页一起发布。仅更新原 `/web-c2/`，无需数据库变更。托管版本与逐文件核验见成车图 PR 发布记录。[测试和回退](WEB_E1.7_分享图.md)

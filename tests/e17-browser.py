@@ -1,9 +1,8 @@
 """Run from repository root with Playwright Python and Chromium, offline."""
-import json, subprocess, pathlib, os
+import json, subprocess, pathlib, os, zipfile, xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlsplit
-self_claim=True
-db=subprocess.Popen(['node','tests/e166-browser-db.cjs']+(['--self'] if self_claim else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+db=subprocess.Popen(['node','tests/e166-browser-db.cjs','--self','--guest'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 actors=json.loads(db.stdout.readline())
 base='https://cardlink.test/web-c2/'
 pw=sync_playwright().start()
@@ -14,6 +13,8 @@ def render(role,w):
     def route(r):
         url=urlsplit(r.request.url)
         if url.hostname=='static.cloudbase.net':
+            if role=='loggedout':
+                return r.fulfill(content_type='application/javascript',body="window.cloudbase={init:()=>({auth:{getSession:async()=>({data:{session:null}})},rdb:()=>({})})}")
             uid=next(x['uid'] for x in actors if x['uid'].startswith('test-'+role+'-'))
             return r.fulfill(content_type='application/javascript',body="""window.cloudbase={init:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'"""+uid+"""'}}}})},rdb:()=>({rpc:(name,{p_action,p})=>window.testCall([name,p_action,p])})})};""")
         if not r.request.url.startswith(base):return r.abort()
@@ -52,11 +53,54 @@ def check_board(p, owner, expected):
         assert len(cells)==2 and cells.count('空位')==expected,cells
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
+def check_privacy(p, logged_in=True):
+    if logged_in: hit(p,'.account summary')
+    tap(p,'内测与隐私说明')
+    wait(p,'请勿真实转账')
+    assert p.locator('.privacy-dialog').evaluate('(d)=>d.open && d.scrollWidth<=d.clientWidth')
+    tap(p,'关闭说明')
+    p.locator('.privacy-dialog').wait_for(state='detached')
+
+def check_export(p):
+    hit(p,'.board-header .export-button')
+    with p.expect_download() as info:
+        p.locator('dialog').get_by_text('导出 Excel',exact=True).click()
+    assert info.value.suggested_filename.endswith('.xlsx')
+    with zipfile.ZipFile(info.value.path()) as book:
+        assert book.testzip() is None
+        for i in [1,2]:
+            sheet=ET.fromstring(book.read(f'xl/worksheets/sheet{i}.xml'))
+            text=''.join(sheet.itertext())
+            assert '模拟自购验收' in text and '甲' in text and '乙' in text
+            assert '另一趟模拟车次' not in text and 'test-owner-' not in text
+
 try:
+    start=render('loggedout',320)
+    start.fill('#email','member@example.test')
+    check_privacy(start,False)
+    assert start.input_value('#email')=='member@example.test' and not start.is_checked('#consent')
+    assert start.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    start.context.close()
     page=render('owner',320)
     wait(page,'我创建的车次')
+    check_privacy(page)
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
     check_board(page,True,2)
+    check_export(page)
+    page.evaluate("""() => {
+        Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('unavailable')}}});
+        document.execCommand=()=>false;
+    }""")
+    tap(page,'分享车次')
+    page.locator('.share-manual').wait_for()
+    link=page.locator('.share-manual').input_value()
+    assert link.startswith(base+'?invite=')
+    invited=render('guest',375)
+    wait(invited,'我的小卡')
+    invited.goto(link)
+    check_board(invited,False,2)
+    assert not invited.locator('[data-key=manage]').count()
+    check_privacy(invited)
     hit(page,'[data-role=member]')
     wait(page,'去认领')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
@@ -71,7 +115,10 @@ try:
     nav(page,'car')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
     check_board(page,True,0)
+    invited.reload()
+    check_board(invited,False,0)
+    check_export(page)
     assert not errors,errors
-    print('PASS 320px owner/member boards, invitations, owner export, no image tools, live claims')
+    print('PASS 320/375px privacy, guest invite, board refresh, owner Excel readback, no image tools')
 finally:
     browser.close();pw.stop();db.stdin.close();db.wait(timeout=15)
