@@ -1,5 +1,7 @@
 # CardLink Web 版本和提交
 
+2026-12-24 E1.7.2 成车图按原套号展示满员套及锁车进度，合并 [#26](https://github.com/chenliuru/CardLink-Web/pull/26) 的缺位分页一起发布。仅更新原 `/web-c2/`，无需数据库变更。托管版本与逐文件核验见成车图 PR 发布记录。[测试和回退](WEB_E1.7_分享图.md)
+
 2026-12-24 E1.7.1 缺位图按实际开放的成员和套位分页，空结果暂停下载，当前排表仍保留全部成员。静态更新，无需执行 SQL。发布结果以对应 PR 为准，上一版为 E1.7 `cardlink-web-c24-047`。[测试和回退](WEB_E1.7_分享图.md)
 
 2026-12-24 E1.7 已发布至原 `/web-c2/`，main `056c309`，托管版本 `cardlink-web-c24-047`，静态资源 18/18，未改数据库。[PR #25 发布记录](https://github.com/chenliuru/CardLink-Web/pull/25#issuecomment-8026333081)

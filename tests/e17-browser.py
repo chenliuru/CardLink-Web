@@ -69,13 +69,32 @@ try:
         tap(page,'保存当前图片')
     assert '缺位招募图' in vacancy.value.suggested_filename
     assert vacancy.value.path().read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
+    page.locator('#snapshot-type').select_option('formed')
+    chk(page,'暂无已满员')
+    assert not page.locator('.snapshot-download[href],.snapshot-preview[src]').count()
     tap(page,'关闭')
     hit(page,'[data-role=member]')
     wait(page,'去认领')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
     wait(page,'选择认领数量')
     assert not page.get_by_text('生成分享图',exact=True).count()
+    for member in ['甲','乙']:
+        hit(page,'[aria-label="'+member+'增加数量"]')
+    tap(page,'确认认领')
+    tap(page,'确认提交')
+    wait(page,'认领成功')
+    hit(page,'[data-role=owner]')
+    nav(page,'car')
+    page.locator('.car-card').filter(has_text='模拟自购验收').click()
+    tap(page,'生成分享图')
+    page.locator('#snapshot-type').select_option('formed')
+    chk(page,'成车 1 套 · 待锁车 1 套 · 已锁车 0 套')
+    assert page.locator('dialog').evaluate('(d)=>d.scrollWidth<=d.clientWidth')
+    with page.expect_download() as formed:
+        tap(page,'保存当前图片')
+    assert '成车图' in formed.value.suggested_filename
+    assert formed.value.path().read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
     assert not errors,errors
-    print('PASS mobile 320px, owner PNG preview/download, vacancy type, member role no entry')
+    print('PASS mobile 320px, board/vacancy/formed PNG, empty state, member claim, owner refresh')
 finally:
     browser.close();pw.stop();db.stdin.close();db.wait(timeout=15)

@@ -2,7 +2,7 @@
 // Only allowlisted public-facing fields are painted; no user names, identifiers,
 // screenshots, payment information, invite tokens or URLs enter the image model.
 const CardLinkSnapshot=(()=>{
- const labels={board:'当前排表图',vacancy:'缺位招募图'};
+ const labels={board:'当前排表图',vacancy:'缺位招募图',formed:'成车图'};
  const stateLabels={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const chunks=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,(i+1)*n));
  function build(car,kind){
@@ -23,6 +23,14 @@ const CardLinkSnapshot=(()=>{
    const cells=members.map(m=>occupied.get(s.no)?.has(m.name)?'已认领':accepting?'可认领':s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':closed?'已停止':'已封存');
    return {no:s.no,state:stateLabels[s.state]+(s.state==='locked'&&accepting?'·开放':''),cells};
   });
+  if(kind==='formed'){
+   // Early locking may leave vacancies. Only fully claimed sets qualify.
+   const full=Number(car.set_count)===0?[]:car.sets.filter(s=>
+    (s.state==='formed'||s.state==='locked')&&members.every(m=>occupied.get(s.no)?.has(m.name))
+   ).map(s=>({no:s.no,locked:s.state==='locked'}));
+   return {title:String(car.title),kind,captured,cutoff,total:full.length,
+    locked:full.filter(s=>s.locked).length,size:members.length,pages:chunks(full,10).map(rows=>({rows}))};
+  }
   // Preserve the original member indices so sparse pages keep the right prices.
   const vacancy=kind==='vacancy';
   const columns=members.map((_,i)=>i).filter(i=>!vacancy||rows.some(r=>r.cells[i]==='可认领'));
@@ -42,10 +50,14 @@ const CardLinkSnapshot=(()=>{
   }
   return {title:String(car.title),kind,captured,cutoff,closed,count,pages};
  }
+ function formedSummary(model){
+  return '成车 '+model.total+' 套  ·  待锁车 '+(model.total-model.locked)+' 套  ·  已锁车 '+model.locked+' 套';
+ }
  function paint(canvas,model,index){
   const page=model.pages[index];
   if(!page)throw Error('图片页码无效');
-  const width=1280, left=48, col0=224, cw=(width-left*2-col0)/page.members.length,rowH=72;
+  const formed=model.kind==='formed';
+  const width=1280, left=48, col0=224, cw=(width-left*2-col0)/(formed?2:page.members.length),rowH=72;
   let ctx=canvas.getContext('2d');if(!ctx)throw Error('当前浏览器不支持生成图片');
   const colors={'已认领':['#e9e5fa','#514591'],'可认领':['#d9f5e7','#125c42'],'已取消':['#eeeef1','#565665'],'已封存':['#eeeef1','#565665'],'已停止':['#eeeef1','#565665']};
   function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
@@ -61,7 +73,7 @@ const CardLinkSnapshot=(()=>{
    return groups;
   }
   const titleLines=wrap(model.title,width-2*left,48,3,true);
-  const memberLines=page.members.map(m=>wrap(m.name,cw-20,26,4,true));
+  const memberLines=formed?[]:page.members.map(m=>wrap(m.name,cw-20,26,4,true));
   const summaryY=83+Math.max(1,titleLines.length)*53+18;
   const top=summaryY+50;
   const headerH=38+Math.max(1,...memberLines.map(a=>a.length))*31+8;
@@ -73,9 +85,13 @@ const CardLinkSnapshot=(()=>{
   rect(0,0,width,12,'#694ae1');line('CardLink  /  '+labels[model.kind],left,36,28,'#694ae1',true);
   fit(titleLines,left,83,48,'#27233f',true);
   const summary=model.kind==='vacancy'?'本页空位 '+page.count+' 张  ·  ':'';
-  line(summary+(model.closed?'已停止认领':'全车可认领空位 '+model.count+' 张')+'  ·  '+(index+1)+' / '+model.pages.length+' 页',left,summaryY,28,'#514591',true);
-  rect(left,top,width-left*2,headerH,'#e4dff4');line('套位 / 状态',left+12,top+24,26,'#403b60',true);
-  page.members.forEach((m,i)=>{
+  const progress=formed?formedSummary(model):summary+(model.closed?'已停止认领':'全车可认领空位 '+model.count+' 张');
+  line(progress+'  ·  '+(index+1)+' / '+model.pages.length+' 页',left,summaryY,28,'#514591',true);
+  rect(left,top,width-left*2,headerH,'#e4dff4');line(formed?'原套号':'套位 / 状态',left+12,top+24,26,'#403b60',true);
+  if(formed){
+   line('有效认领 / 全部卡位',left+col0+12,top+24,26,'#403b60',true);
+   line('锁车进度',left+col0+cw+12,top+24,26,'#403b60',true);
+  }else page.members.forEach((m,i)=>{
    const x=left+col0+i*cw;
    fit(memberLines[i],x+10,top+10,26,'#403b60',true);
    line('¥'+(m.price/100).toFixed(2),x+10,top+headerH-29,22,'#514591');
@@ -84,6 +100,13 @@ const CardLinkSnapshot=(()=>{
   page.rows.forEach((r,i)=>{
    const y=top+headerH+i*rowH;
    rect(left,y,width-left*2,rowH-3,i%2?'#f0edf7':'#ffffff');
+   if(formed){
+    line('第'+r.no+'套',left+12,y+22,26,'#27233f',true);
+    line(model.size+' / '+model.size+' 位',left+col0+12,y+22,26,'#27233f',true);
+    rect(left+col0+cw+3,y+5,cw-6,rowH-14,r.locked?'#d9f5e7':'#fff1d8');
+    line(r.locked?'已锁车':'待锁车',left+col0+cw+13,y+22,26,r.locked?'#125c42':'#79450b',true);
+    return;
+   }
    line('第'+r.no+'套',left+12,y+7,26,'#27233f',true);line(r.state,left+12,y+39,20,'#565665');
    r.cells.forEach((value,j)=>{
     const x=left+col0+j*cw,[bg,fg]=colors[value];
@@ -92,10 +115,11 @@ const CardLinkSnapshot=(()=>{
   });
   const y=canvas.height-110;
   line('快照时间（北京时间） '+stamp(model.captured),left,y,25,'#514591',true);
-  line('截车 '+stamp(model.cutoff)+' · 图片非实时，实际认领以车次最新排表为准',left,y+39,24,'#565665');
+  line(formed?'仅统计已满员的套位，提前锁车但未满员的不计入。图片非实时，以最新排表为准。':
+   '截车 '+stamp(model.cutoff)+' · 图片非实时，实际认领以车次最新排表为准',left,y+39,24,'#565665');
   return canvas;
  }
- return {build,paint,labels};
+ return {build,paint,labels,formedSummary};
 })();
 async function snapshotDialog(carId){
  const account=me,page=root.firstElementChild,role=preferredRole();
@@ -116,7 +140,7 @@ async function snapshotDialog(carId){
  const close=el('button',{type:'button',class:'quiet',onClick:()=>dialog.close()},'关闭');
  const dialog=el('dialog',{class:'claim-dialog snapshot-dialog','aria-labelledby':'snapshot-title'},
   el('div',{class:'claim-dialog-body'},el('h2',{id:'snapshot-title'},'生成分享图'),
-   el('p',{class:'claim-dialog-desc'},'仅展示卡位状态和成员价格，不含车员昵称或私密资料。分享链接请从车次顶部单独复制。'),
+   el('p',{class:'claim-dialog-desc'},'图片不含车员昵称或付款资料。分享链接请从车次顶部单独复制。'),
    ...field('图片类型',picker),...pageFields,status,preview,hint,
    el('div',{class:'claim-dialog-actions'},close,download)));
  function draw(){
@@ -124,7 +148,8 @@ async function snapshotDialog(carId){
   download.removeAttribute('download');
   for(const node of [preview,hint,download,...pageFields])node.hidden=!model.pages.length;
   if(!model.pages.length){
-   status.textContent=model.closed?'已停止认领，当前没有可认领空位。':'当前没有可认领空位。';
+   status.textContent=model.kind==='formed'?'暂无已满员的套位。提前锁车但未满员的套位不计入成车。':
+    model.closed?'已停止认领，当前没有可认领空位。':'当前没有可认领空位。';
    return;
   }
   try{
@@ -133,7 +158,8 @@ async function snapshotDialog(carId){
    const data=CardLinkSnapshot.paint(canvas,model,i).toDataURL('image/png');
    if(!data.startsWith('data:image/png;base64,'))throw Error('图片生成失败，请重试');
    img.src=data;download.href=data;download.download='CardLink_'+CardLinkSnapshot.labels[model.kind]+'_'+(i+1)+'.png';
-   const summary=model.kind==='vacancy'?'本页空位 '+model.pages[i].count+' 张 · 全车空位 '+model.count+' 张':
+   const summary=model.kind==='formed'?CardLinkSnapshot.formedSummary(model):
+    model.kind==='vacancy'?'本页空位 '+model.pages[i].count+' 张 · 全车空位 '+model.count+' 张':
     model.closed?'已停止认领':'可认领空位 '+model.count+' 张';
    status.textContent='共 '+model.pages.length+' 页 · '+summary;
   }catch(e){status.textContent=e.message||'图片生成失败，请重试';}
