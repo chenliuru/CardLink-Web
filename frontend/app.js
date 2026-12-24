@@ -39,6 +39,25 @@ function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='�
   try{dialog.showModal();}catch(e){dialog.remove();reject(e);}
  });
 }
+function privacyButton(){
+ return el('button',{type:'button',class:'quiet privacy-link','aria-haspopup':'dialog',onClick:event=>{
+  const trigger=event.currentTarget,focusTarget=trigger.closest('.account')?.querySelector('summary')||trigger;
+  const topics=[
+   ['登录与设备','腾讯云 CloudBase 使用邮箱验证身份。邮箱不向其他车员展示。同一浏览器最长保持登录 30 天，共用设备用完请退出登录。'],
+   ['排表与邀请','能查看车次的人可以看到排表中的昵称和认领组合。请使用群昵称，邀请链接只发给熟人。截图前请遮挡其他人的信息。'],
+   ['账单与发货','系统记录订单、账单、凭证、发货和转位历史，供相关车主和车员按权限核对。付款凭证仅供付款人和对应车主查看。平台不收款、不代付、不退款。'],
+   ['导出与反馈','Excel 可能包含昵称、订单和模拟收件信息。请妥善保管，使用后及时清理。误传资料或需要更正时，请私下联系内测管理员，勿在群里发送凭证或验证码。']
+  ];
+  const dialog=el('dialog',{class:'claim-dialog privacy-dialog','aria-labelledby':'privacy-title'},
+   el('div',{class:'claim-dialog-body'},el('h2',{id:'privacy-title',tabindex:'-1',autofocus:true},'内测与隐私说明'),
+    el('p',{class:'privacy-warning'},'请勿真实转账。收款码、付款截图和收件资料请全部使用模拟信息。'),
+    topics.map(([title,body])=>[el('h3',{},title),el('p',{},body)]),
+    el('button',{type:'button',class:'primary',onClick:()=>dialog.close()},'关闭说明')));
+  dialog.addEventListener('close',()=>{dialog.remove();if(focusTarget.isConnected)focusTarget.focus({preventScroll:true});},{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+ }},'内测与隐私说明');
+}
 function login(){
  clearNav();setPageMode('auth');
  me=null;activeSessionUser=null;logout.hidden=true;const email=el('input',{id:'email',type:'email',autocomplete:'email',placeholder:'name@example.com',maxlength:150}),otp=el('input',{id:'otp',type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,placeholder:'6 位验证码'}),consent=el('input',{type:'checkbox',id:'consent'});
@@ -46,7 +65,7 @@ function login(){
  const updateSend=()=>{const sec=flow.remaining();send.disabled=sec>0;send.textContent=sec?sec+' 秒后重发':'获取验证码';};
  const form=el('form',{onSubmit:event=>{event.preventDefault();run(async()=>{await flow.verify(email.value,otp.value,consent.checked);otp.value='';await start();});}},...field('邮箱',email),el('label',{for:'otp'},'验证码'),el('div',{class:'row'},otp,send),el('label',{class:'consent',for:'consent'},consent,'同意使用邮箱由腾讯云 CloudBase 完成登录验证。邮箱不向其他车员公开。'),el('button',{type:'submit',class:'primary'},'登录 / 注册'));
  panel(el('div',{class:'login-art','aria-hidden':'true'},el('i'),el('i'),el('i')),
-  el('h1',{},'欢迎使用 CardLink'),el('p',{},'小卡拼车助手 · 使用邮箱验证码登录'),form,
+  el('h1',{},'欢迎使用 CardLink'),el('p',{},'小卡拼车助手 · 使用邮箱验证码登录'),privacyButton(),form,
   el('small',{class:'auth-note'},'同一浏览器内最长保持登录 30 天，换设备或退出后需重新验证。'));
  updateSend();countdown=setInterval(updateSend,1000);
 }
@@ -578,6 +597,7 @@ function shareControl(link){
 }
 function setLabel(s){if(s.state==='locked'&&s.accept_vacancies)return '已锁车 · 空位开放';return ({open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'})[s.state]||s.state;}
 function seatVacancy(s){return s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位';}
+function seatName(name){return ['空位','已取消','已封存','不适用'].includes(name?.trim())?'车员：'+name:name;}
 async function detail(id,byMember=false,section='board',task='manage',guard=null,displayTitle=null){
  setPageMode('app');
  const source=await b2Rpc('detail',{id}),asMember=await viewingOwnCarAsMember(source);
@@ -592,7 +612,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
   if(seen.has(cl.user_name))repeated.add(cl.user_name);
   seen.add(cl.user_name);
  }
- const displayName=(cl,seat=false)=>!cl?'':cl.user_name+(cl.is_mine?'（我）':'')+
+ const displayName=(cl,seat=false)=>!cl?'':(seat?seatName(cl.user_name):cl.user_name)+(cl.is_mine?'（我）':'')+
   (seat&&!cl.is_mine&&repeated.has(cl.user_name)?' · '+cl.id.slice(0,8):'');
  route(id,asMember);setMainArea('car',c.is_owner?'owner':'member');if(asMember)memberCar=id;const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
@@ -676,7 +696,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
 function claimBoard(c){
  const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
- const cells=s=>c.members.map(m=>{const occupant=active.find(x=>x.set_no===s.no&&x.member_ids.includes(m.name));return el('td',{class:occupant?'claim-occupied':''},occupant?.user_name||seatVacancy(s));});
+ const cells=s=>c.members.map(m=>{const occupant=active.find(x=>x.set_no===s.no&&x.member_ids.includes(m.name));return el('td',{class:occupant?'claim-occupied':''},seatName(occupant?.user_name)||seatVacancy(s));});
  return el('div',{class:'claim-board'},el('h3',{},'当前排表'),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},el('th',{},'套数'),...c.members.map(m=>el('th',{},m.name)))),el('tbody',{},c.sets.map(s=>el('tr',{},el('th',{},'第'+s.no+'套 · '+setLabel(s)),...cells(s)))))));
 }
 function claimForm(c,byMember=false){

@@ -13,6 +13,16 @@ function sample(){
  parcels:[{id:'p',person_ref:2,person:'星（账号2）',state:'OPEN',pay:'UNPAID',tracking:'0000123456789012345678',items:[{car_id:'c',member_name:'B',set_no:1}]},
  {id:'q',person_ref:2,person:'星（账号2）',state:'CANCELLED',items:[]}]};
 }
+test('排表按有效认领计算空位，昵称与状态相同不会重复计数',()=>{
+ const d=sample();
+ d.orders[0].person='空位';d.orders[1].person='已封存';
+ d.cars[0].sets.push({no:3,state:'open'},{no:4,state:'locked',accept_vacancies:true},
+  {no:5,state:'locked',accept_vacancies:false},{no:6,state:'partial_cancelled'});
+ const [board,members]=E.sheets(d,'owner',['board','members'],{history:true});
+ assert.deepEqual(board.rows[0].slice(3),['车员：空位','车员：已封存']);
+ assert.deepEqual(members.rows[0].slice(2),['车员：空位','已取消','空位','空位','已封存','已取消',1,2]);
+ assert.equal(d.orders[0].person,'空位');
+});
 test('E1.5 export all sheets, namesakes, cents, original history, filtered cards and packing eligibility',()=>{
  const d=sample(),s=E.sheets(d,'owner',E.keys('owner'),{history:true});
  assert.equal(s.length,11);assert.equal(E.keys('member').length,7);

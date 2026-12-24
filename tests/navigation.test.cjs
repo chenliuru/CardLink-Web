@@ -59,6 +59,29 @@ function mount({clock=false,exporting=false}={}){
  }
  return {w,d,calls,exports,q,many,text,click,input,find};
 }
+test('内测说明在两种身份下可关闭，不读取云端数据或改变当前页面',async t=>{
+ const {w,q,click,calls}=mount();t.after(()=>w.close());
+ for(const role of ['member','owner']){
+  await w.draw(role);await settle();
+  const current=q('#app').firstElementChild;
+  calls.length=0;
+  await click('.account summary');await click('.account-menu .privacy-link');
+  assert.match(q('.privacy-dialog').textContent,/模拟信息/);
+  await click('.privacy-dialog button');
+  assert.equal(q('.privacy-dialog'),null);assert.equal(q('#app').firstElementChild,current);
+  assert.deepEqual(calls,[]);
+ }
+});
+test('实时排表与预览区分昵称空位和真正的空位',async t=>{
+ const {w,q,many,click}=mount();t.after(()=>w.close());
+ const {data:c}=await w.stub.rpc('cl_web_b2',{p_action:'detail',p:{id:'car0'}});
+ c.claims=[{id:'claim-one',user_name:'空位',member_ids:['星'],set_no:1,status:'ACTIVE'}];
+ await w.direct(c.id);
+ assert.deepEqual(many('.seat-table td').map(x=>x.textContent),['车员：空位','空位']);
+ await click('.table-switch button:last-child');
+ assert.deepEqual(many('.seat-table td').map(x=>x.textContent),['车员：空位','空位']);
+ assert.equal(w.claimBoard(c).querySelector('td').textContent,'车员：空位');
+});
 test('D2.5 fixed navigation, car roles, owner management and section switching',async t=>{
  const {w,q,many,text,click}=mount();t.after(()=>w.close());await w.draw();
  assert.equal(many('.main-nav button').length,5);assert(q('.has-unread'));

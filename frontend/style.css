@@ -799,3 +799,9 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 @media(max-width:380px){.home-layout .section-link span{display:none}}
 
 .board-header{flex-wrap:wrap;justify-content:flex-start}
+.auth-screen .privacy-link{display:block;margin:0 auto 6px;min-height:44px;color:var(--accent);font-size:14px}
+.privacy-dialog h3{font-size:15px;margin:16px 0 4px}
+.privacy-dialog p{margin:0;font-size:14px;line-height:1.7;color:#524e63}
+.privacy-dialog .privacy-warning{margin-top:12px;background:#f3f0ff;color:#493887;border-radius:12px;padding:12px}
+.privacy-dialog button{width:100%;margin-top:18px}
+.account-menu{max-height:calc(100dvh - 100px);overflow-y:auto}
