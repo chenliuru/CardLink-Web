@@ -205,6 +205,13 @@ function loadCarThumbnails(){
  thumbObserver=new IntersectionObserver((entries,observer)=>{for(const entry of entries){if(entry.isIntersecting){observer.unobserve(entry.target);load(entry.target);}}},{rootMargin:'100px'});
  holders.forEach(holder=>thumbObserver.observe(holder));
 }
+function ownerHomeLink(car,name,compact=false){
+ if(car.is_owner)return el('strong',{},name);
+ const b=button([compact?null:el('span',{class:'host-avatar','aria-hidden':'true'},Array.from(name)[0]),
+  el('strong',{},name),el('span',{class:'host-hint'},'主页',icon('go'))],()=>visitOwner(car.id),'host-link'+(compact?' compact':''));
+ b.setAttribute('aria-label','查看'+name+'的车主主页');
+ return b;
+}
 function partitionCars(cars){
  const mine=[],participated=[],invited=[],owners=new Map();
  for(const car of cars){
@@ -485,11 +492,15 @@ async function home(requested){
  const hasOwnCars=created.length>0;
  const known=groups.owners.map(owner=>{
   const activeCars=owner.cars.filter(car=>Number(car.set_count)>0);
-  return el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
+  return el('div',{class:'follow-owner'},el('div',{class:'car-line'},ownerHomeLink(owner.cars[0],owner.name),el('span',{class:'tag'},activeCars.length+' 个车次')),activeCars.length?activeCars.map(groupCard):el('p',{class:'empty'},'暂无进行中的车次。'));
  });
  const participatedOwners=new Map();
- groups.participated.forEach(car=>{const key=car.is_owner?'self:'+me.uid:car.followed_owner_ref||car.owner_uid||car.owner_id||car.owner_name||'unknown';if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.is_owner?'我创建并参与的':car.owner_name||'未命名车主',cars:[]});participatedOwners.get(key).cars.push(car);});
- const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},el('strong',{},owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
+ groups.participated.forEach(car=>{
+  const key=car.is_owner?'self:'+me.uid:car.followed_owner_ref||car.id;
+  if(!participatedOwners.has(key))participatedOwners.set(key,{name:car.is_owner?'我创建并参与的':car.owner_name||'未命名车主',cars:[]});
+  participatedOwners.get(key).cars.push(car);
+ });
+ const participatedGroups=[...participatedOwners.values()].map(owner=>el('div',{class:'follow-owner'},el('div',{class:'car-line'},ownerHomeLink(owner.cars[0],owner.name),el('span',{class:'tag'},owner.cars.length+' 个车次')),owner.cars.map(groupCard)));
  const choices=[
   ['joined','我参与的',groups.participated.length,el('div',{},participatedGroups.length?participatedGroups:blank(hasOwnCars?'还没有参与的车次。点「我创建的」选择车次认领，或打开其他车主的邀请链接。':'还没有参与的车次。打开车主发来的邀请链接即可跟车。'))],
   ...(hasOwnCars?[['created','我创建的',created.length,el('div',{class:'follow-owner created-cars'},
@@ -686,7 +697,8 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
  const thumb=c.face?el('button',{type:'button',class:'face-link','aria-label':'查看卡面和价格',onClick:()=>tabs.querySelector('[data-key="info"]').click()},el('img',{src:c.face,alt:c.title+'卡面'})):null;
  panel(el('div',{class:'back-line'},button(c.is_owner?'‹ 车次管理':'‹ 我的车次',home,'quiet'),share?shareControl(share):null,toolButton('refresh','刷新',()=>detail(id,byMember,current,task,null,displayTitle),'icon-only')),
   el('div',{class:'car-overview'},thumb,el('div',{},el('h1',{},displayTitle||c.title),
-   el('p',{},c.artist+' · 车主 '+c.owner_name),el('strong',{},c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
+   source.is_owner?el('p',{},c.artist+' · 车主 '+c.owner_name):el('div',{class:'host-byline'},el('span',{},c.artist+' · 车主'),ownerHomeLink(source,c.owner_name,true)),
+   el('strong',{},c.set_count+' 套 · '+cash(c.total_cents)+' / 套'),
    el('small',{},c.set_count===0?'已取消，历史记录仍可查看。':formatTime(c.cutoff)+' 截车'))),
   paymentEntry,el('div',{class:'detail-tools'},fulfillmentEntry(c),billingCarControls(c,byMember),
    button(c.is_owner?'订单管理':'我的小卡',()=>ordersPage(c.is_owner?'owner':'member',{car:c.id}),'quiet')),tabs);

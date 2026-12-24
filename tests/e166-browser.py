@@ -122,6 +122,21 @@ def transfers():
         tap(b,'保存地址')
         wait(b,'地址已保存')
     wait(a,"我的小卡")
+    for group in ['joined','owners']:
+        hit(a,'[data-key='+group+']')
+        hit(a,'.follow-owner .host-link')
+        wait(a,'车主主页')
+        assert '模拟转位验收' in a.locator('.host-page').inner_text()
+        assert a.locator('.host-page').evaluate('d=>d.scrollWidth<=d.clientWidth')
+        assert not a.locator('.host-page .profile-edit,.host-page .profile-shortcut').count()
+        if os.getenv('CARDLINK_PREVIEW') and group=='joined':
+            folder=pathlib.Path(os.environ['CARDLINK_PREVIEW'])
+            folder.mkdir(parents=True,exist_ok=True)
+            a.screenshot(path=folder/'host.png')
+        hit(a,'.host-top button')
+        a.locator('.host-page').wait_for(state='detached')
+        assert a.locator('[data-key='+group+'][aria-current]').count()==1
+    print('PASS E1.8.1 joined and followed owner pages')
     nav(a,'orders')
     wait(a,'模拟转位验收')
     openrow(a)
