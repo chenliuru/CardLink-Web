@@ -37,34 +37,43 @@ const CardLinkSnapshot=(()=>{
  function paint(canvas,model,index){
   const page=model.pages[index];
   if(!page)throw Error('图片页码无效');
-  const width=1280, left=48, col0=224, cw=(width-left*2-col0)/page.members.length, top=310,rowH=72;
-  canvas.width=width;canvas.height=top+150+Math.max(1,page.rows.length)*rowH+124;
-  const ctx=canvas.getContext('2d');if(!ctx)throw Error('当前浏览器不支持生成图片');
+  const width=1280, left=48, col0=224, cw=(width-left*2-col0)/page.members.length,rowH=72;
+  let ctx=canvas.getContext('2d');if(!ctx)throw Error('当前浏览器不支持生成图片');
   const colors={'已认领':['#e9e5fa','#514591'],'可认领':['#d9f5e7','#125c42'],'已取消':['#eeeef1','#565665'],'已封存':['#eeeef1','#565665'],'已停止':['#eeeef1','#565665']};
   function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
-  function line(value,x,y,size,color='#27233f',bold=false){ctx.font=(bold?'700 ':'400 ')+size+'px sans-serif';ctx.textBaseline='top';ctx.fillStyle=color;ctx.fillText(value,x,y);}
-  function fit(value,x,y,w,size,lines,color='#27233f',bold=false){
-   ctx.font=(bold?'700 ':'400 ')+size+'px sans-serif';
+  const fontFamily='"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", "Heiti SC", "Droid Sans Fallback", sans-serif';
+  function font(size,bold){return (bold?'700 ':'400 ')+size+'px '+fontFamily;}
+  function line(value,x,y,size,color='#27233f',bold=false){ctx.font=font(size,bold);ctx.textBaseline='top';ctx.fillStyle=color;ctx.fillText(value,x,y);}
+  function wrap(value,w,size,lines,bold=false){
+   ctx.font=font(size,bold);
    const groups=[];let s='';
    for(const char of Array.from(value)){if(s&&ctx.measureText(s+char).width>w){groups.push(s);s=char;}else s+=char;}
    if(s)groups.push(s);
    if(groups.length>lines){groups.length=lines;let last=groups[lines-1];while(last&&ctx.measureText(last+'…').width>w)last=Array.from(last).slice(0,-1).join('');groups[lines-1]=last+'…';}
-   groups.forEach((g,i)=>line(g,x,y+i*(size+5),size,color,bold));
+   return groups;
   }
+  const titleLines=wrap(model.title,width-2*left,48,3,true);
+  const memberLines=page.members.map(m=>wrap(m.name,cw-20,26,4,true));
+  const summaryY=83+Math.max(1,titleLines.length)*53+18;
+  const top=summaryY+50;
+  const headerH=38+Math.max(1,...memberLines.map(a=>a.length))*31+8;
+  canvas.width=width;canvas.height=top+headerH+Math.max(1,page.rows.length)*rowH+124;
+  ctx=canvas.getContext('2d');
+  function fit(lines,x,y,size,color='#27233f',bold=false){lines.forEach((g,i)=>line(g,x,y+i*(size+5),size,color,bold));}
   const stamp=t=>new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(t);
   rect(0,0,canvas.width,canvas.height,'#f5f3fa');
   rect(0,0,width,12,'#694ae1');line('CardLink  /  '+labels[model.kind],left,36,28,'#694ae1',true);
-  fit(model.title,left,83,width-2*left,48,3,'#27233f',true);
-  line((model.closed?'已停止认领':'当前可认领空位 '+model.count+' 张')+'  ·  '+(index+1)+' / '+model.pages.length+' 页',left,251,28,'#514591',true);
-  rect(left,top,width-left*2,150,'#e4dff4');line('套位 / 状态',left+12,top+24,26,'#403b60',true);
+  fit(titleLines,left,83,48,'#27233f',true);
+  line((model.closed?'已停止认领':'全车可认领空位 '+model.count+' 张')+'  ·  '+(index+1)+' / '+model.pages.length+' 页',left,summaryY,28,'#514591',true);
+  rect(left,top,width-left*2,headerH,'#e4dff4');line('套位 / 状态',left+12,top+24,26,'#403b60',true);
   page.members.forEach((m,i)=>{
    const x=left+col0+i*cw;
-   fit(m.name,x+10,top+10,cw-20,26,4,'#403b60',true);
-   line('¥'+(m.price/100).toFixed(2),x+10,top+124,22,'#514591');
+   fit(memberLines[i],x+10,top+10,26,'#403b60',true);
+   line('¥'+(m.price/100).toFixed(2),x+10,top+headerH-29,22,'#514591');
   });
-  if(!page.rows.length)line(model.kind==='vacancy'?'当前没有可认领空位':'暂无排表记录',left+12,top+170,30,'#565665');
+  if(!page.rows.length)line(model.kind==='vacancy'?'当前没有可认领空位':'暂无排表记录',left+12,top+headerH+20,30,'#565665');
   page.rows.forEach((r,i)=>{
-   const y=top+150+i*rowH;
+   const y=top+headerH+i*rowH;
    rect(left,y,width-left*2,rowH-3,i%2?'#f0edf7':'#ffffff');
    line('第'+r.no+'套',left+12,y+7,26,'#27233f',true);line(r.state,left+12,y+39,20,'#565665');
    r.cells.forEach((value,j)=>{
