@@ -1,0 +1,40 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID:id}=require('node:crypto');
+const fixture=require('./ledger-fixture.cjs');
+test('E1.8.2 车主收款只读预演、受邀未认领未出账、历史跟车及无关账号隔离',async t=>{
+ const {db,one,sql,login,rpc,b2}=await fixture(t);
+ for(const step of ['e12','e13','e15','e16a','e16b','e163','e165','e18'])await db.exec(sql(step));
+ const install=sql('e182'),preview=sql('e182-preview');
+ assert(preview.includes(install.split('do $install$')[1].split('end $install$;')[0]));
+ await db.exec(preview);
+ assert.equal(await one("select to_regprocedure('public.cl_web_e182(text,jsonb)') v"),null);
+ await db.exec(install);await assert.rejects(db.exec(install),/勿重复/);
+ const get=carId=>rpc('e182','payment.get',{carId});
+ await db.exec('set role anon');await assert.rejects(get(id()),/permission denied/);
+ await db.exec('reset role');await db.exec('set role authenticated');
+ await login('o');
+ const create=async title=>(await rpc('b1','create',{title,request_id:id(),artist:'测试团',description:'',set_count:1,total_cents:100,
+  members:[{name:'甲',price_cents:100}],price_mode:'manual',seat_rule:'queue',return_rule:'before_formed',
+  cutoff:new Date(Date.now()+86400000).toISOString(),storage_days:30,storage_mode:'separate'})).id;
+ const car=await create('一'),other=await create('二'),invite=(await b2('detail',{id:car})).invite;
+ assert.deepEqual(await get(car),{label:'',note:'',codes:[]});
+ const codes=['模拟一','模拟二'].map((name,i)=>({name,image:'data:image/jpeg;base64,'+Buffer.from([255,216,255,i,255,217]).toString('base64')}));
+ const visible={codes,label:'模拟方式',note:'模拟说明'};
+ const saved=await rpc('e13','payment.save',{...visible,ownerUid:'o',revision:'empty'});
+ await login('p');const unrelated=await create('三');
+ await login('unknown');await assert.rejects(get(car),/内测/);
+ await login('a');await assert.rejects(get(car),/无权/);
+ await b2('join',{invite});
+ assert.deepEqual(await get(car),visible);
+ await assert.rejects(get(other),/无权/);
+ await assert.rejects(rpc('e182','payment.save',{carId:car}),/只允许/);
+ await assert.rejects(rpc('e182','payment.get',{ownerUid:'o'}),/无权/);
+ await assert.rejects(rpc('e13','payment.get',{ownerUid:'o'}),/无权/);
+ const params={carId:car,quantities:{甲:1},commandId:id()},plan=await b2('claims.preview',params);
+ await b2('claims.confirm',{...params,revision:plan.revision,digest:plan.digest});
+ assert.deepEqual(await get(other),visible);await assert.rejects(get(unrelated),/无权/);
+ await login('b');await assert.rejects(get(car),/无权/);
+ await login('o');await rpc('e13','payment.clear',{ownerUid:'o',revision:saved.revision});
+ await login('a');assert.deepEqual(await get(car),{codes:[],label:'',note:''});
+ await db.exec('reset role');assert.equal(await one('select count(*)::int v from cl_web_bills'),0);
+});

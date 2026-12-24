@@ -133,6 +133,13 @@ def transfers():
             folder=pathlib.Path(os.environ['CARDLINK_PREVIEW'])
             folder.mkdir(parents=True,exist_ok=True)
             a.screenshot(path=folder/'host.png')
+        hit(a,'.host-payment button')
+        wait(a,'模拟码')
+        assert a.locator('.code-reader img').evaluate('img=>img.decode().then(()=>img.naturalWidth>0)')
+        assert '模拟收款' in a.locator('.code-reader').inner_text()
+        tap(a,'关闭')
+        a.locator('.action-dialog').wait_for(state='detached')
+        assert a.locator('.host-page').is_visible()
         hit(a,'.host-top button')
         a.locator('.host-page').wait_for(state='detached')
         assert a.locator('[data-key='+group+'][aria-current]').count()==1

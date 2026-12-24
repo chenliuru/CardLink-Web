@@ -937,6 +937,9 @@ dialog.host-page{box-sizing:border-box;width:min(560px,100%);max-width:100vw;max
 .host-page .profile-filter{padding-inline:7px;font-size:12px}
 .host-page .record-info{overflow-wrap:anywhere}
 .host-note{text-align:center;margin:12px 0 4px}
+.host-payment .car-payment{margin:12px 0 0;background:var(--accent-soft);color:var(--accent);border-color:#e9ddf4}
+.host-payment-hint:empty{display:none}
+.host-payment-hint{margin:6px 4px;color:var(--muted);font-size:13px;line-height:1.6}
 @media(max-width:560px){
  dialog.host-page{margin:auto auto 0;padding:0 12px calc(12px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;max-height:94dvh}
  .host-page .profile-section{padding-inline:10px}

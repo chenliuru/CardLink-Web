@@ -8,7 +8,7 @@ const {createInterface}=require('node:readline');
  try{
   // Use the existing nickname RPC against the same temporary local database.
   await db.exec(require('node:fs').readFileSync(__dirname+'/../backend/cardlink-beta.sql','utf8'));
-  for(const n of ['e12','e13','e15','e16a','e16b','e163','e165','e18'])await db.exec(sql(n));
+  for(const n of ['e12','e13','e15','e16a','e16b','e163','e165','e18','e182'])await db.exec(sql(n));
   await db.exec("create or replace function auth.uid() returns text language sql as $$select current_setting('request.jwt.claims')::jsonb->>'sub'$$");
   const self=process.argv.includes('--self');
   const setup=self?sql('e167-smoke').split('  -- End of self-claim setup.'):sql('e166-smoke').split('  -- End of shared scenario setup.');

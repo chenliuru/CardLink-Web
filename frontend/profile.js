@@ -27,6 +27,24 @@ function profileLinks(owner){
   link('box','我的囤货',()=>shippingPage('stock')),link('ship','发货单',()=>shippingPage('member'))
  ]);
 }
+function hostPaymentEntry(car,dialog){
+ const account=me;
+ const current=()=>me===account&&preferredRole()==='member'&&dialog.isConnected&&dialog.open;
+ const hint=el('p',{class:'host-payment-hint',role:'status'});
+ const show=async()=>{
+  if(!current())return;
+  hint.textContent='正在读取收款信息…';
+  try{
+   await viewOwnerPaymentForCar(car,current);
+   hint.textContent='';
+  }catch{
+   if(current())hint.textContent='暂时无法查看收款信息，请稍后重试。';
+  }
+ };
+ const entry=toolButton('bill','查看车主收款信息',show,'car-payment');
+ entry.append(icon('go'));
+ return el('div',{class:'host-payment'},entry,hint);
+}
 // A follow reference represents a relationship, not a public user identifier.
 // Without it (invitation only), show only the car used to enter.
 async function visitOwner(carId){
@@ -61,6 +79,7 @@ async function visitOwner(carId){
    el('div',{},el('strong',{},String(rows.filter(c=>c.set_count>0&&Date.parse(c.cutoff)>Date.now()).length)),el('span',{},'未截车')),
    el('div',{},el('strong',{},String(artists.size)),el('span',{},'开团团体'))),
   ...(top.length?[el('div',{class:'host-artists'},el('strong',{},'常开团体'),top.map(([a])=>el('span',{},a)))]:[]),
+  hostPaymentEntry(entry,dialog),
   ownerRecords(rows,open),el('p',{class:'host-note'},ref?'仅统计你有权查看的车次':'仅展示本次受邀车次'));
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  page.append(dialog);dialog.showModal();

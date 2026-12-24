@@ -190,11 +190,12 @@ function billCard(b,view,refresh,allowBatch=true){
   recordNumber('账单编号',b.id),
   b.kind==='SHIPPING'?button('查看发货单',()=>parcelId?messageParcelPage(parcelId,[view]):shippingPage(view),'quiet'):button('查看车次',()=>detail(b.car_id),'quiet'));
 }
-async function viewOwnerPaymentForCar(car){
- const bills=await billRpc('bills.list',{view:'member',carId:car.id});
- const bill=bills.find(item=>item.owner_uid&&item.car_id===car.id);
- if(!bill)throw Error('该车次尚未生成账单，暂时没有可查看的收款信息');
- return viewOwnerPayment(bill.id);
+async function viewOwnerPaymentForCar(car,stillViewing=()=>true){
+ const account=me;
+ const {data,error}=await db.rpc('cl_web_e182',{p_action:'payment.get',p:{carId:car.id}});
+ if(me!==account||preferredRole()!=='member'||!stillViewing())return;
+ if(error||!data)throw Error('暂时无法查看收款信息，请稍后重试。');
+ return showOwnerPayment(data);
 }
 async function paymentRpc(action,p){
  const r=await db.rpc('cl_web_e13',{p_action:'payment.'+action,p});
@@ -205,7 +206,10 @@ function paymentCodes(p){
  return p.codes||(p.image?[{name:'',image:p.image}]:[]);
 }
 async function viewOwnerPayment(billId){
- const p=await paymentRpc('get',{billId}),codes=paymentCodes(p);
+ return showOwnerPayment(await paymentRpc('get',{billId}));
+}
+async function showOwnerPayment(p){
+ const codes=paymentCodes(p);
  const summary=el('div',{class:'code-reader'});
  if(p.label)summary.append(el('strong',{},p.label));
  if(codes.length){
@@ -292,7 +296,7 @@ async function paymentSettingsPage(){
  file.addEventListener('change',()=>handleFiles(file));
  render();
  panel(button('‹ 车次管理',home,'quiet'),el('h1',{},'收款信息'),
-  el('p',{},'仅本人和相关账单的车员可查看。内测只上传模拟收款码，请勿上传真实收款信息。'),
+  el('p',{},'能查看你车次的车员（含受邀车员）可查看收款码、名称及说明，无需出账。请只填写模拟信息。'),
   el('h2',{},'收款码'),el('small',{},'可多选，最多 4 张。支持 JPG、PNG、WebP，每张不超过 15 MB。'),
   list,file,add,status,...field('收款方式（选填）',label),...field('补充说明（选填）',note),save,clear);
 }
