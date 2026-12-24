@@ -63,6 +63,12 @@ try:
         assert target.read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
     page.locator('#snapshot-type').select_option('vacancy')
     assert '缺位招募图' in page.locator('.snapshot-download').get_attribute('download')
+    chk(page,'本页空位 2 张 · 全车空位 2 张')
+    assert page.locator('dialog').evaluate('(d)=>d.scrollWidth<=d.clientWidth')
+    with page.expect_download() as vacancy:
+        tap(page,'保存当前图片')
+    assert '缺位招募图' in vacancy.value.suggested_filename
+    assert vacancy.value.path().read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
     tap(page,'关闭')
     hit(page,'[data-role=member]')
     wait(page,'去认领')
