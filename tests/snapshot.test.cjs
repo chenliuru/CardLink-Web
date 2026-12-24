@@ -67,6 +67,35 @@ test('稀疏缺位跨成员及套数分页不重不漏，页内没有空白行�
  snapshot.paint({getContext:()=>ctx},v,0);
  assert.ok(drawn.some(t=>t.includes('本页空位 40 张')&&t.includes('全车可认领空位 57 张')));
 });
+test('成车图只认满员的有效套，区分提前锁车、封存、取消及截车',()=>{
+ const c=mock();
+ c.sets.push({no:6,state:'formed'},{no:7,state:'locked',accept_vacancies:true},{no:8,state:'locked',accept_vacancies:false});
+ c.set_count=7;
+ for(const set_no of [2,3,4,5,6,7,8])c.claims.push({status:'ACTIVE',set_no,member_ids:[5,2].includes(set_no)?['A']:['A','B']});
+ c.claims.push({status:'MOVED',set_no:2,member_ids:['B']});
+ c.claims.push({status:'CANCELLED',set_no:2,member_ids:['B']});
+ const a=copy(snapshot.build({...c,server_now:c.cutoff},'formed'));
+ assert.deepEqual(a.pages.flatMap(p=>p.rows.map(r=>r.no)),[3,6,7,8]);
+ assert.equal(a.total,4);assert.equal(a.locked,3);
+ assert.doesNotMatch(JSON.stringify(a),/秘密|private-car-id/);
+ assert.equal(snapshot.build({...c,set_count:0},'formed').pages.length,0);
+ assert.throws(()=>snapshot.build({...c,is_owner:false},'formed'),/仅车主/);
+});
+test('成车图按原套号分页，不因成员多而重复计数，图片标注全车锁车进度',()=>{
+ const c=mock();
+ c.members=Array.from('ABCDEFGH',name=>({name,price_cents:123}));
+ c.sets=Array.from({length:23},(_,i)=>({no:2*i+1,state:i%2?'locked':'formed'}));
+ c.set_count=23;
+ c.claims=c.sets.map(s=>({status:'ACTIVE',set_no:s.no,member_ids:c.members.map(m=>m.name)}));
+ const a=copy(snapshot.build(c,'formed'));
+ assert.deepEqual(a.pages.map(p=>p.rows.length),[10,10,3]);
+ assert.deepEqual(a.pages.flatMap(p=>p.rows.map(r=>r.no)),c.sets.map(s=>s.no));
+ const drawn=[],ctx={fillRect(){},fillText(t){drawn.push(t)},measureText(t){return {width:t.length*20}}};
+ snapshot.paint({getContext:()=>ctx},a,2);
+ assert.ok(drawn.includes('第45套')&&drawn.includes('待锁车')&&drawn.includes('已锁车'));
+ assert.ok(drawn.some(t=>t.includes('成车 23 套')&&t.includes('待锁车 12 套')&&t.includes('已锁车 11 套')&&t.includes('3 / 3')));
+ assert.ok(!drawn.some(t=>t.includes('空位')));
+});
 test('大排表逐页包含全部卡位且绘图尺寸有界',()=>{
  const c=mock();c.members=Array.from({length:30},(_,i)=>({name:'成员'+i,price_cents:123}));c.sets=Array.from({length:100},(_,i)=>({no:i+1,state:'open'}));c.claims=[];
  const a=snapshot.build(c,'board');assert.equal(a.count,3000);assert.equal(a.pages.length,80);
@@ -107,6 +136,10 @@ test('真实 DOM 分享图入口刷新数据、预览、切换图片及拒绝非
  assert.match(w.document.querySelector('.snapshot-status').textContent,/没有可认领空位/);
  assert.ok(link.hidden&&!link.hasAttribute('href')&&!link.hasAttribute('download'));
  assert.ok(w.document.querySelector('#snapshot-page').hidden);
+ assert.ok(!w.document.querySelector('.snapshot-preview').hasAttribute('src'));
+ toggle('board');assert.ok(!link.hidden&&link.hasAttribute('href'));
+ toggle('formed');assert.match(w.document.querySelector('.snapshot-status').textContent,/暂无已满员/);
+ assert.ok(link.hidden&&!link.hasAttribute('href')&&!link.hasAttribute('download'));
  assert.ok(!w.document.querySelector('.snapshot-preview').hasAttribute('src'));
  toggle('board');assert.ok(!link.hidden&&link.hasAttribute('href'));
  assert.equal(w.getCalls(),2);w.document.querySelector('dialog button').click();
