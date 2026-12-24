@@ -1,0 +1,124 @@
+'use strict';
+// Only allowlisted public-facing fields are painted; no user names, identifiers,
+// screenshots, payment information, invite tokens or URLs enter the image model.
+const CardLinkSnapshot=(()=>{
+ const labels={board:'当前排表图',vacancy:'缺位招募图'};
+ const stateLabels={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
+ const chunks=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,(i+1)*n));
+ function build(car,kind){
+  if(!car?.is_owner||!Object.hasOwn(labels,kind))throw Error('仅车主可生成分享图');
+  if(!Array.isArray(car.members)||!car.members.length||!Array.isArray(car.sets)||!Array.isArray(car.claims))throw Error('排表数据不完整，请刷新');
+  const captured=Date.parse(car.server_now),cutoff=Date.parse(car.cutoff);
+  if(!Number.isFinite(captured)||!Number.isFinite(cutoff))throw Error('车次时间未加载，请刷新');
+  const closed=captured>=cutoff||Number(car.set_count)===0;
+  const members=car.members.map(m=>({name:String(m.name),price:Number(m.price_cents)}));
+  const occupied=new Map();
+  for(const c of car.claims)if(c.status==='ACTIVE'){
+   if(!occupied.has(c.set_no))occupied.set(c.set_no,new Set());
+   for(const m of c.member_ids)occupied.get(c.set_no).add(m);
+  }
+  const rows=car.sets.map(s=>{
+   if(!Object.hasOwn(stateLabels,s.state))throw Error('排表状态未识别，请刷新');
+   const accepting=!closed&&(s.state==='open'||s.state==='locked'&&s.accept_vacancies===true);
+   const cells=members.map(m=>occupied.get(s.no)?.has(m.name)?'已认领':accepting?'可认领':s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':closed?'已停止':'已封存');
+   return {no:s.no,state:stateLabels[s.state]+(s.state==='locked'&&accepting?'·开放':''),cells};
+  });
+  const visible=kind==='vacancy'?rows.filter(r=>r.cells.includes('可认领')):rows;
+  const count=rows.reduce((n,r)=>n+r.cells.filter(c=>c==='可认领').length,0);
+  const pages=[];
+  for(const part of chunks(members,4)){
+   const from=members.indexOf(part[0]);
+   for(const batch of chunks(visible,10).length?chunks(visible,10):[[]]){
+    pages.push({members:part,rows:batch.map(r=>({no:r.no,state:r.state,cells:r.cells.slice(from,from+part.length)}))});
+   }
+  }
+  return {title:String(car.title),kind,captured,cutoff,closed,count,pages};
+ }
+ function paint(canvas,model,index){
+  const page=model.pages[index];
+  if(!page)throw Error('图片页码无效');
+  const width=1280, left=48, col0=224, cw=(width-left*2-col0)/page.members.length, top=310,rowH=72;
+  canvas.width=width;canvas.height=top+150+Math.max(1,page.rows.length)*rowH+124;
+  const ctx=canvas.getContext('2d');if(!ctx)throw Error('当前浏览器不支持生成图片');
+  const colors={'已认领':['#e9e5fa','#514591'],'可认领':['#d9f5e7','#125c42'],'已取消':['#eeeef1','#565665'],'已封存':['#eeeef1','#565665'],'已停止':['#eeeef1','#565665']};
+  function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
+  function line(value,x,y,size,color='#27233f',bold=false){ctx.font=(bold?'700 ':'400 ')+size+'px sans-serif';ctx.textBaseline='top';ctx.fillStyle=color;ctx.fillText(value,x,y);}
+  function fit(value,x,y,w,size,lines,color='#27233f',bold=false){
+   ctx.font=(bold?'700 ':'400 ')+size+'px sans-serif';
+   const groups=[];let s='';
+   for(const char of Array.from(value)){if(s&&ctx.measureText(s+char).width>w){groups.push(s);s=char;}else s+=char;}
+   if(s)groups.push(s);
+   if(groups.length>lines){groups.length=lines;let last=groups[lines-1];while(last&&ctx.measureText(last+'…').width>w)last=Array.from(last).slice(0,-1).join('');groups[lines-1]=last+'…';}
+   groups.forEach((g,i)=>line(g,x,y+i*(size+5),size,color,bold));
+  }
+  const stamp=t=>new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(t);
+  rect(0,0,canvas.width,canvas.height,'#f5f3fa');
+  rect(0,0,width,12,'#694ae1');line('CardLink  /  '+labels[model.kind],left,36,28,'#694ae1',true);
+  fit(model.title,left,83,width-2*left,48,3,'#27233f',true);
+  line((model.closed?'已停止认领':'当前可认领空位 '+model.count+' 张')+'  ·  '+(index+1)+' / '+model.pages.length+' 页',left,251,28,'#514591',true);
+  rect(left,top,width-left*2,150,'#e4dff4');line('套位 / 状态',left+12,top+24,26,'#403b60',true);
+  page.members.forEach((m,i)=>{
+   const x=left+col0+i*cw;
+   fit(m.name,x+10,top+10,cw-20,26,4,'#403b60',true);
+   line('¥'+(m.price/100).toFixed(2),x+10,top+124,22,'#514591');
+  });
+  if(!page.rows.length)line(model.kind==='vacancy'?'当前没有可认领空位':'暂无排表记录',left+12,top+170,30,'#565665');
+  page.rows.forEach((r,i)=>{
+   const y=top+150+i*rowH;
+   rect(left,y,width-left*2,rowH-3,i%2?'#f0edf7':'#ffffff');
+   line('第'+r.no+'套',left+12,y+7,26,'#27233f',true);line(r.state,left+12,y+39,20,'#565665');
+   r.cells.forEach((value,j)=>{
+    const x=left+col0+j*cw,[bg,fg]=colors[value];
+    rect(x+3,y+5,cw-6,rowH-14,bg);line(value,x+13,y+22,26,fg,true);
+   });
+  });
+  const y=canvas.height-110;
+  line('快照时间（北京时间） '+stamp(model.captured),left,y,25,'#514591',true);
+  line('截车 '+stamp(model.cutoff)+' · 图片非实时，实际认领以车次最新排表为准',left,y+39,24,'#565665');
+  return canvas;
+ }
+ return {build,paint,labels};
+})();
+async function snapshotDialog(carId){
+ const account=me,page=root.firstElementChild,role=preferredRole();
+ if(role!=='owner')throw Error('请切换到车主身份');
+ const car=await b2Rpc('detail',{id:carId});
+ if(account!==me||page!==root.firstElementChild||preferredRole()!==role)return;
+ if(!car?.is_owner||car.id!==carId)throw Error('仅车主可生成分享图');
+ const picker=select('snapshot-type',Object.entries(CardLinkSnapshot.labels),'board');
+ const indexPicker=select('snapshot-page',[['0','第 1 页']]);
+ const img=el('img',{class:'snapshot-preview',alt:'当前分享图片预览'});
+ const status=el('p',{role:'status',class:'snapshot-status'});
+ const download=el('a',{class:'snapshot-download',download:'CardLink_排表.png'},'保存当前图片');
+ const preview=el('div',{class:'snapshot-image-wrap'},img);
+ const canvas=document.createElement('canvas');let model;
+ const previous=document.activeElement;
+ const close=el('button',{type:'button',class:'quiet',onClick:()=>dialog.close()},'关闭');
+ const dialog=el('dialog',{class:'claim-dialog snapshot-dialog','aria-labelledby':'snapshot-title'},
+  el('div',{class:'claim-dialog-body'},el('h2',{id:'snapshot-title'},'生成分享图'),
+   el('p',{class:'claim-dialog-desc'},'仅展示卡位状态和成员价格，不含车员昵称或私密资料。分享链接请从车次顶部单独复制。'),
+   ...field('图片类型',picker),...field('预览页码',indexPicker),status,preview,
+   el('p',{class:'claim-dialog-desc'},'微信内无法下载时，可长按预览图片保存。多页请逐页保存。'),
+   el('div',{class:'claim-dialog-actions'},close,download)));
+ function draw(){
+  download.removeAttribute('href');img.removeAttribute('src');status.textContent='';
+  try{
+   if(account!==me||page!==root.firstElementChild||preferredRole()!==role)throw Error('身份或页面已变化，请重新打开');
+   const i=Number(indexPicker.value);
+   const data=CardLinkSnapshot.paint(canvas,model,i).toDataURL('image/png');
+   if(!data.startsWith('data:image/png;base64,'))throw Error('图片生成失败，请重试');
+   img.src=data;download.href=data;download.download='CardLink_'+CardLinkSnapshot.labels[model.kind]+'_'+(i+1)+'.png';
+   status.textContent='共 '+model.pages.length+' 页 · '+(model.closed?'已停止认领':'可认领空位 '+model.count+' 张');
+  }catch(e){status.textContent=e.message||'图片生成失败，请重试';}
+ }
+ function update(){
+  model=CardLinkSnapshot.build(car,picker.value);
+  indexPicker.replaceChildren(...model.pages.map((_,i)=>el('option',{value:i},'第 '+(i+1)+' / '+model.pages.length+' 页')));
+  draw();
+ }
+ picker.addEventListener('change',update);indexPicker.addEventListener('change',draw);
+ download.addEventListener('click',e=>{if(account!==me||page!==root.firstElementChild||preferredRole()!==role||!download.hasAttribute('href'))e.preventDefault();});
+ dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();});
+ document.body.append(dialog);
+ try{update();dialog.showModal();}catch(e){dialog.remove();throw e;}
+}

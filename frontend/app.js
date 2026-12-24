@@ -646,8 +646,8 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
   el('p',{},c.storage_mode==='latest'?'期限按剩余小卡最后一次到货计算':'每张卡分别计算囤货期限'),
   c.description?el('p',{class:'description'},c.description):null,el('h2',{},'成员单价'),priceList(c.members),
   c.is_owner?[el('h2',{},'车主收款信息'),button('设置 / 查看收款信息',paymentSettingsPage,'quiet')]:null);
- const board=el('div',{class:'paper'},el('div',{class:'car-line'},el('h2',{},'实时排表'),
-  switcher,c.is_owner&&typeof exportQuick==='function'?exportQuick('owner',['board','members'],()=>({carId:c.id,history:true})):null),table,
+ const board=el('div',{class:'paper'},el('div',{class:'car-line snapshot-board-header'},el('h2',{},'实时排表'),
+  switcher,c.is_owner&&typeof exportQuick==='function'?exportQuick('owner',['board','members'],()=>({carId:c.id,history:true})):null,c.is_owner&&typeof snapshotDialog==='function'?button('生成分享图',()=>snapshotDialog(c.id),'quiet snapshot-button'):null),table,
   el('p',{class:'description claim-note'},[c.seat_rule==='squeeze'?'多带可挤':'先到先得',c.return_rule==='no_return'?'上车不退':'成车前可退',c.storage_days+' 天囤货'].join(' · '),c.description?'\n'+c.description:''),
   claimBox,el('h2',{},'当前认领'),claimRows.length?claimRows:el('p',{class:'empty'},'暂时没有有效认领。'),
   historyBox);
