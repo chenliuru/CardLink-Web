@@ -46,6 +46,7 @@ function privacyButton(){
    ['登录与设备','腾讯云 CloudBase 使用邮箱验证身份。邮箱不向其他车员展示。同一浏览器最长保持登录 30 天，共用设备用完请退出登录。'],
    ['排表与邀请','能查看车次的人可以看到排表中的昵称和认领组合。请使用群昵称，邀请链接只发给熟人。截图前请遮挡其他人的信息。'],
    ['账单与发货','系统记录订单、账单、凭证、发货和转位历史，供相关车主和车员按权限核对。付款凭证仅供付款人和对应车主查看。平台不收款、不代付、不退款。'],
+   ['模拟地址簿','常用地址仅本人可见，同一账号在其他设备重新打开或刷新后同步。提交发货后，该单收件信息供双方核对。编辑或删除常用地址不会改动历史单据。'],
    ['导出与反馈','Excel 可能包含昵称、订单和模拟收件信息。请妥善保管，使用后及时清理。误传资料或需要更正时，请私下联系内测管理员，勿在群里发送凭证或验证码。']
   ];
   const dialog=el('dialog',{class:'claim-dialog privacy-dialog','aria-labelledby':'privacy-title'},
@@ -64,7 +65,7 @@ function login(){
  const send=button('获取验证码',async()=>{await flow.send(email.value,consent.checked);updateSend();tell('验证码已提交发送，请检查收件箱及垃圾邮件。');});
  const updateSend=()=>{const sec=flow.remaining();send.disabled=sec>0;send.textContent=sec?sec+' 秒后重发':'获取验证码';};
  const form=el('form',{onSubmit:event=>{event.preventDefault();run(async()=>{await flow.verify(email.value,otp.value,consent.checked);otp.value='';await start();});}},...field('邮箱',email),el('label',{for:'otp'},'验证码'),el('div',{class:'row'},otp,send),el('label',{class:'consent',for:'consent'},consent,'同意使用邮箱由腾讯云 CloudBase 完成登录验证。邮箱不向其他车员公开。'),el('button',{type:'submit',class:'primary'},'登录 / 注册'));
- panel(el('div',{class:'login-art','aria-hidden':'true'},el('i'),el('i'),el('i')),
+ panel(el('img',{class:'login-logo',src:'cardlink.png',alt:'',width:84,height:84}),
   el('h1',{},'欢迎使用 CardLink'),el('p',{},'小卡拼车助手 · 使用邮箱验证码登录'),privacyButton(),form,
   el('small',{class:'auth-note'},'同一浏览器内最长保持登录 30 天，换设备或退出后需重新验证。'));
  updateSend();countdown=setInterval(updateSend,1000);

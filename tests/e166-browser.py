@@ -9,6 +9,7 @@ base='https://cardlink.test/web-c2/'
 pw=sync_playwright().start()
 browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
 errors=[]
+unavailable=set()
 def render(role,w):
     ctx=browser.new_context(viewport={'width':w,'height':760},is_mobile=True,has_touch=True,locale='zh-CN',timezone_id='Asia/Shanghai')
     def route(r):
@@ -22,6 +23,8 @@ def render(role,w):
         if file.is_file():return r.fulfill(path=file)
         r.fulfill(status=404,body='missing')
     def call(args):
+        if role in unavailable and args[:2]==['cl_web_e18','list']:
+            return {'error':{'message':'模拟地址簿不可用'}}
         print(json.dumps([role]+args),file=db.stdin,flush=True)
         res=json.loads(db.stdout.readline())
         if 'error' in res:print('RPC',role,args[:2],res['error'])
@@ -37,7 +40,9 @@ def render(role,w):
 def tap(p,t):p.get_by_text(t,exact=True).filter(visible=True).last.click()
 def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
-def nav(p,area):hit(p,'.main-nav [data-area='+area+']')
+def nav(p,area):
+    p.wait_for_function('!working')
+    hit(p,'.main-nav [data-area='+area+']')
 def chk(p,t):assert t in p.locator('body').inner_text(),t
 def openrow(p):
     hit(p,'details.order-row:not([open]) summary')
@@ -82,7 +87,11 @@ def own_car():
     tap(page,'锁车并生成账单')
     tap(page,'确认锁车并封存')
     wait(page,'自动生成 1 笔')
+    hit(page,'.account summary')
+    hit(page,'.profile-entry')
+    wait(page,'已锁 1 套')
     hit(page,'[data-role=member]')
+    wait(page,'还没有常用地址')
     nav(page,'bill')
     openrow(page)
     tap(page,'上传付款凭证')
@@ -104,6 +113,14 @@ def own_car():
 
 def transfers():
     o,a,b=[render(*s) for s in [('owner',375),('source',390),('target',320)]]
+    wait(b,'我的小卡')
+    hit(b,'.account summary')
+    hit(b,'.profile-entry')
+    for region in ['北京','新疆']:
+        tap(b,'新增地址')
+        b.select_option('#profile-region',label=region)
+        tap(b,'保存地址')
+        wait(b,'地址已保存')
     wait(a,"我的小卡")
     nav(a,'orders')
     wait(a,'模拟转位验收')
@@ -206,8 +223,22 @@ def transfers():
     tap(o,'确认通过')
     wait(o,'合并付款已核款通过')
     assert o.locator('.transfer-reviews').count()==0
+    unavailable.add('target')
     tap(b,'申请发货 · 已选 1 张')
-    b.locator('#ship-region').select_option(label='北京')
+    wait(b,'地址簿未加载')
+    assert not b.locator('#ship-saved').count()
+    b.select_option('#ship-region',label='北京')
+    wait(b,'普通地区邮费 ¥6.00')
+    tap(b,'返回')
+    unavailable.clear()
+    tap(b,'申请发货 · 已选 1 张')
+    assert b.input_value('#ship-region')=='北京'
+    b.select_option('#ship-saved',index=2)
+    wait(b,'偏远地区邮费 ¥12.00')
+    b.select_option('#ship-saved',index=0)
+    wait(b,'选择配送地区后显示应付合计')
+    b.select_option('#ship-saved',index=1)
+    wait(b,'普通地区邮费 ¥6.00')
     tap(b,'＋')
     wait(b,'¥6.50')
     tap(b,'下一步 · 上传付款凭证')
@@ -215,6 +246,11 @@ def transfers():
     wait(b,'更换模拟付款截图')
     tap(b,'提交申请并上传凭证')
     wait(b,'待核款')
+    hit(b,'.account summary')
+    hit(b,'.profile-entry')
+    b.locator('.profile-address').first.get_by_text('删除').click()
+    tap(b,'确认删除')
+    wait(b,'已删除常用地址')
     nav(o,'bill')
     wait(o,'合邮补邮')
     o.locator('.order-row summary').filter(has_text='合邮补邮').first.click()
@@ -227,6 +263,10 @@ def transfers():
     wait(o,'核款已通过')
     nav(o,'ship')
     wait(o,'1 张小卡')
+    tap(o,'收件信息')
+    wait(o,'北京 模拟街道一号')
+    tap(o,'关闭')
+    print('PASS E1.8 saved address, reprice, manual fallback and independent parcel snapshot')
     tap(o,'核对并打包')
     [x.check() for x in o.locator('dialog input[type=checkbox]').all()]
     tap(o,'已核对并打包')

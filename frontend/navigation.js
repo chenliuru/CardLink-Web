@@ -1,6 +1,8 @@
 'use strict';
 // Page changes preserve the active section. Dialogs, including the finder, don't replace the current page.
 const glyphs={
+ pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+ pencil:'m15 5 4 4M4 16 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L8 20l-5 1z',
  orders:'M6 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M8 3h8v4H8zM8 12h8M8 16h5',
  car:'M5 4h12a2 2 0 0 1 2 2v14H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm-2 12h16M8 4v12m4-8h3',
  bill:'M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21Zm4 5h6m-6 4h4',
@@ -68,6 +70,14 @@ function showFeedState(feed){
 }
 async function switchRole(view){
  if(view===activeRole)return;
+ if(root.querySelector('.profile-page')){
+  setMainArea('profile',view);
+  panel(el('p',{class:'empty'},'正在切换身份…'));
+  const feed=unreadMessages(view).catch(()=>null);
+  await profilePage(true);
+  const result=await feed;if(result&&activeRole===view)showFeedState(result);
+  return;
+ }
  if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
  const area=document.querySelector('.main-nav [aria-current]')?.dataset.area;
  if(area==='mail')return inboxPage(view);
@@ -119,7 +129,9 @@ function setMainArea(area,view=preferredRole()){
   }
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
    el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
-   el('div',{class:'account-menu'},el('strong',{},me.nickname),owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
+   el('div',{class:'account-menu'},el('strong',{},me.nickname),
+    button(['个人中心',el('small',{},owner?'开团记录':'地址管理'),icon('go')],()=>profilePage(),'quiet profile-entry'),
+    owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
   bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button'),account);
   document.body.classList.add('has-nav');
@@ -152,6 +164,7 @@ function openFinder(){
   el('div',{class:'search-field'},icon('find'),search)),list);
  let cars=null,loading=false,previousQuery='';
  const options=[
+  [owner?'车主管理':'小卡',owner?'个人中心 · 开团记录':'个人中心 · 地址管理',owner?'昵称 开团历史':'昵称 地址簿 默认地址 常用地址',()=>profilePage()],
   ...(owner?[]:[['车次','认领自己的车次','购买 我创建的 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
   ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],

@@ -6,7 +6,9 @@ const {createInterface}=require('node:readline');
 (async()=>{
  const {db,sql,one}=await fixture({after(){}});
  try{
-  for(const n of ['e12','e13','e15','e16a','e16b','e163','e165'])await db.exec(sql(n));
+  // Use the existing nickname RPC against the same temporary local database.
+  await db.exec(require('node:fs').readFileSync(__dirname+'/../backend/cardlink-beta.sql','utf8'));
+  for(const n of ['e12','e13','e15','e16a','e16b','e163','e165','e18'])await db.exec(sql(n));
   await db.exec("create or replace function auth.uid() returns text language sql as $$select current_setting('request.jwt.claims')::jsonb->>'sub'$$");
   const self=process.argv.includes('--self');
   const setup=self?sql('e167-smoke').split('  -- End of self-claim setup.'):sql('e166-smoke').split('  -- End of shared scenario setup.');
@@ -26,7 +28,7 @@ const {createInterface}=require('node:readline');
    try{
     if(!actor||!/^cl_web_[a-z0-9]+$/.test(name)&&name!=='cl_beta')throw Error('Invalid test request');
     await one("select set_config('request.jwt.claims',$1,false) v",JSON.stringify({sub:actor.uid,role:'authenticated',is_anonymous:false}));
-    const data=name==='cl_beta'?actor:await one('select public.'+name+'($1,$2::jsonb) v',action,JSON.stringify(p||{}));
+    const data=await one('select public.'+name+'($1,$2::jsonb) v',action,JSON.stringify(p||{}));
     console.log(JSON.stringify({data}));
    }catch(err){console.log(JSON.stringify({error:{message:err.message}}));}
   }

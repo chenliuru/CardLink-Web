@@ -56,7 +56,7 @@ function pack(){
  tests();
  requireOk(!status()&&remote('main')===id,'测试期间版本发生变化');
  const files=git('ls-tree','--name-only',id+':frontend').split('\n');
- requireOk(files.includes('index.html')&&files.every(x=>/^[\w.-]+\.(?:js|html|css)$/.test(x)),'请核对静态文件清单');
+ requireOk(files.includes('index.html')&&files.includes('cardlink.png')&&files.every(x=>x==='cardlink.png'||/^[\w.-]+\.(?:js|html|css)$/.test(x)),'请核对静态文件清单');
  const name='cardlink-'+id.slice(0,12)+'.zip';
  git('archive','--format=zip','--output='+name,id+':frontend');
  console.log('已按 GitHub main 打包',name,id);

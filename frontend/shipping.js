@@ -80,16 +80,30 @@ function shipCost(rule,province,count,qty=[]){
  const material=rule.catalog?shipMaterialTotal(rule.catalog,qty):rule.unit_cents*(rule.per_card?count:1);
  return {postage,material,total:postage+material,remote};
 }
-function shipFields(regions,record={},fixed=false){
+const simulatedStreets=['模拟街道一号','模拟街道二号','模拟自提点'];
+function shipFields(regions,record={},fixed=false,saved=[]){
  const recipient=input('ship-recipient','模拟收件人','text',{readonly:true,autocomplete:'off'});
  const phone=input('ship-phone','00000000000','text',{readonly:true,autocomplete:'off'});
  const province=select('ship-region',[['','请选择省级地区'],...regions.map(r=>[r,r])],record.province||'');
  province.disabled=fixed;
- const options=['模拟街道一号','模拟街道二号','模拟自提点'];
+ const options=simulatedStreets;
  const address=select('ship-address',options.map(v=>[v,v]),record.address||options[0]);
  const memo=textArea('ship-memo',record.memo||'',200);
+ let picker;
+ if(saved.length){
+  picker=select('ship-saved',[['','手动选择'],...saved.map((a,i)=>[a.id,(i?'':'默认 · ')+a.label+' · '+a.province+' · '+a.address])],saved[0].id);
+  picker.addEventListener('change',()=>{
+   const item=saved.find(a=>a.id===picker.value);
+   if(!item){province.value='';address.value=options[0];}
+   else{province.value=item.province;address.value=item.address;}
+   province.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  function syncChoice(){picker.value=saved.find(a=>a.province===province.value&&a.address===address.value)?.id||'';}
+  province.addEventListener('change',syncChoice);address.addEventListener('change',syncChoice);
+ }
  return {province,nodes:el('div',{class:'ship-address'},
    el('p',{},'仅供模拟寄送。选择地区可试算邮费，请勿在备注中填写个人信息。'),
+   picker?field('常用地址',picker):null,
    ...field('收件人',recipient),...field('联系电话',phone),...field('配送地区',province),
    ...field('模拟地址',address),...field('分装等备注（选填）',memo)),
   read:()=>({recipient:recipient.value.trim(),phone:phone.value.trim(),province:province.value,address:address.value.trim(),memo:memo.value.trim()}),
@@ -149,10 +163,18 @@ async function setShipRules(){
  await shipRpc('rules.save',read());await shippingPage('owner');tell('已保存合邮计费规则。');
 }
 async function shipRequest(ids){
+ const account=me;
  const {cards,stockIds,rule,regions}=await shipRpc('parcel.preview',{ids});
  if(!rule){tell('车主还未设置邮费，请联系车主设置后再申请。小卡会继续保留在囤货中。');return;}
  const chosen=new Set(ids),selected=cards.filter(x=>chosen.has(x.id)),left=cards.filter(x=>!chosen.has(x.id));
- const fields=shipFields(regions),include=el('input',{type:'checkbox',id:'ship-add-all'});
+ let saved=[],failed=false;
+ if(typeof addressBookRpc==='function'){
+  try{saved=(await addressBookRpc('list')).entries.filter(a=>regions.includes(a.province)&&simulatedStreets.includes(a.address));}
+  catch{failed=true;}
+  if(account!==me||preferredRole()!=='member')return;
+ }
+ const fields=shipFields(regions,saved[0],false,saved),include=el('input',{type:'checkbox',id:'ship-add-all'});
+ if(failed)fields.nodes.prepend(el('p',{role:'status'},'地址簿未加载，请手动选择本次模拟地址。'));
  const costBox=el('div',{class:'ship-cost','aria-live':'polite'});
  const lines=items=>el('ul',{class:'ship-lines'},items.map(x=>el('li',{},shipLine(x))));
  const items=()=>include.checked?cards:selected;
