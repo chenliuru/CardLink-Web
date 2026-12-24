@@ -38,7 +38,89 @@ def render(role,w):
 def tap(p,t):p.get_by_text(t,exact=True).filter(visible=True).last.click()
 def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
-def nav(p,area):hit(p,'.main-nav [data-area='+area+']')
+def nav(p,area):
+    p.wait_for_function('!working')
+    hit(p,'.main-nav [data-area='+area+']')
+
+def capture(p,name):
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    if os.getenv('CARDLINK_PREVIEW'):
+        folder=pathlib.Path(os.environ['CARDLINK_PREVIEW'])
+        folder.mkdir(parents=True,exist_ok=True)
+        p.screenshot(path=folder/(name+'.png'),full_page=name=='login')
+
+def profile(p):
+    hit(p,'.account summary')
+    hit(p,'.profile-entry')
+    wait(p,'编辑昵称')
+
+def check_owner(p):
+    profile(p)
+    wait(p,'开团记录')
+    assert p.locator('.profile-record').count()==2 and not p.locator('.address-book').count()
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    p.set_viewport_size({'width':390,'height':844})
+    capture(p,'owner')
+    p.fill('#profile-query','另一趟')
+    assert p.locator('.profile-record').count()==1
+    hit(p,'[data-filter="已取消"]')
+    wait(p,'没有符合条件')
+    hit(p,'[data-filter="未截车"]')
+    hit(p,'.profile-record')
+    wait(p,'实时排表')
+    p.set_viewport_size({'width':320,'height':760})
+    nav(p,'car')
+
+def check_member(p):
+    profile(p)
+    wait(p,'还没有常用地址')
+    assert not p.locator('.profile-records').count()
+    tap(p,'编辑昵称')
+    p.fill('#profile-nick','小卡收藏员')
+    tap(p,'保存昵称')
+    wait(p,'昵称已更新')
+    for label,region,street in [('家','广东','模拟街道一号'),('学校','上海','模拟街道二号')]:
+        tap(p,'新增地址')
+        p.select_option('#profile-label',label=label)
+        p.select_option('#profile-region',label=region)
+        p.select_option('#profile-street',label=street)
+        tap(p,'保存地址')
+        wait(p,'地址已保存')
+    other=render('guest',320)
+    wait(other,'我的小卡')
+    profile(other)
+    wait(other,'上海 · 模拟街道二号')
+    assert other.locator('.profile-name span').inner_text()=='小卡收藏员'
+    assert other.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    p.get_by_role('button',name='刷新',exact=True).click()
+    p.locator('#notice').filter(has_text='地址已保存').wait_for(state='hidden')
+    capture(p,'member')
+    tap(p,'设为默认')
+    wait(p,'已设为默认地址')
+    tap(other,'编辑')
+    other.select_option('#profile-region',label='北京')
+    tap(other,'保存地址')
+    wait(other,'地址簿已更新，请刷新后重试')
+    tap(other,'刷新地址簿')
+    other.locator('.profile-address').first.get_by_text('上海 · 模拟街道二号').wait_for()
+    tap(other,'编辑')
+    other.select_option('#profile-region',label='北京')
+    tap(other,'保存地址')
+    wait(other,'北京 · 模拟街道一号')
+    p.get_by_role('button',name='刷新',exact=True).click()
+    wait(p,'北京 · 模拟街道一号')
+    p.locator('.profile-address').first.get_by_text('删除').click()
+    tap(p,'确认删除')
+    wait(p,'已删除常用地址')
+    assert p.locator('.profile-address').count()==1
+    assert '北京' in p.locator('.profile-address').inner_text()
+    hit(p,'[data-role=owner]')
+    wait(p,'还没有开团记录')
+    assert not p.locator('.address-book').count()
+    hit(p,'[data-role=member]')
+    wait(p,'北京 · 模拟街道一号')
+    other.context.close()
+    print('PASS E1.8 personal center, role isolation, two sessions, stale update, default and removal')
 
 def check_board(p, owner, expected):
     wait(p,'实时排表')
@@ -76,6 +158,12 @@ def check_export(p):
 
 try:
     start=render('loggedout',320)
+    start.locator('#email').wait_for()
+    start.wait_for_function('Array.from(document.images).every(i=>i.complete)')
+    assert start.evaluate('Array.from(document.images).some(i=>i.src.includes("cardlink.png")&&i.naturalWidth>0)')
+    start.set_viewport_size({'width':375,'height':812})
+    capture(start,'login')
+    start.set_viewport_size({'width':320,'height':760})
     start.fill('#email','member@example.test')
     check_privacy(start,False)
     assert start.input_value('#email')=='member@example.test' and not start.is_checked('#consent')
@@ -83,7 +171,9 @@ try:
     start.context.close()
     page=render('owner',320)
     wait(page,'我创建的车次')
+    capture(page,'home')
     check_privacy(page)
+    check_owner(page)
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
     check_board(page,True,2)
     check_export(page)
@@ -118,6 +208,7 @@ try:
     invited.reload()
     check_board(invited,False,0)
     check_export(page)
+    check_member(invited)
     assert not errors,errors
     print('PASS 320/375px privacy, guest invite, board refresh, owner Excel readback, no image tools')
 finally:
