@@ -45,6 +45,7 @@ test('C2.4 owner entry and participated cars are grouped by owner',()=>{
  assert.match(ui,/viewOwnerPaymentForCar/);
  assert.match(app,/车主收款信息/);
  assert.match(app,/participatedOwners/);
- assert.match(app,/car\.followed_owner_ref\|\|car\.owner_uid\|\|car\.owner_id\|\|car\.owner_name/);
+ assert.match(app,/car\.followed_owner_ref\|\|car\.id/);
+ assert.doesNotMatch(app,/car\.followed_owner_ref\|\|[^;]*car\.owner_name/);
  assert.match(app,/activeCars=owner\.cars\.filter\(car=>Number\(car\.set_count\)>0\)/);
 });

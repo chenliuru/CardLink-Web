@@ -44,7 +44,7 @@ function mount({clock=false,exporting=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','profile.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -59,6 +59,43 @@ function mount({clock=false,exporting=false}={}){
  }
  return {w,d,calls,exports,q,many,text,click,input,find};
 }
+test('E1.8.1 车主主页按跟车关系隔离同名车主，不显示管理操作或额外查询',async t=>{
+ const {w,q,many,calls,click,input}=mount();t.after(()=>w.close());
+ const {data:cars}=await w.stub.rpc('cl_web_b2',{p_action:'list'});
+ cars[2].is_participant=false;
+ cars.push({...cars[0],id:'other',followed_owner_ref:'different',title:'同名另一车主'},
+  {...cars[0],id:'old',is_participant:false,title:'历史车次',cutoff:'2020-01-01'},
+  {...cars[0],id:'cancel',is_participant:false,title:'取消记录',set_count:0});
+ await w.draw('member');await settle();
+ assert.equal(many('.host-link').length,2);
+ calls.length=0;await click('.host-link');await settle();
+ const dlg=q('.host-page');
+ assert.equal(many('.host-page .profile-record').length,4);
+ assert.doesNotMatch(dlg.textContent,/同名另一车主|冬季特典|编辑昵称|创建车次|地址管理|收款|订单管理|other/);
+ assert.match(dlg.textContent,/车主乙/);
+ for(const [key,title] of [['我参与过','星光限定'],['已截车','历史车次'],['已取消','取消记录']]){
+  await click('[data-filter="'+key+'"]');await settle();
+  assert.deepEqual(many('.host-page .record-info strong').map(x=>x.textContent),[title]);
+ }
+ await click('[data-filter="全部"]');await settle();input('#profile-query','海边');
+ assert.equal(many('.host-page .profile-record').length,1);
+ assert.deepEqual(calls,[]);
+ await click('.host-page .profile-record');await settle();
+ assert.equal(q('.host-page'),null);assert(q('.car-overview').textContent.includes('海边散步'));
+ assert(!q('[data-key=manage]'));
+});
+test('E1.8.1 仅受邀时只展示来源车次，关闭主页保持原车次',async t=>{
+ const {w,q,many,click}=mount();t.after(()=>w.close());
+ const {data:cars}=await w.stub.rpc('cl_web_b2',{p_action:'list'});
+ for(const c of cars){c.is_participant=false;c.followed_owner_ref=null;c.is_invited=true}
+ await w.direct('car0');await settle();
+ const page=q('.car-overview');
+ await click('.host-link');await settle();
+ assert.equal(many('.host-page .profile-record').length,1);
+ assert.doesNotMatch(q('.host-page').textContent,/海边散步|冬季特典/);
+ await click('.host-top button');await settle();assert.equal(q('.car-overview'),page);
+ assert.equal(q('.host-page'),null);
+});
 test('内测说明在两种身份下可关闭，不读取云端数据或改变当前页面',async t=>{
  const {w,q,click,calls}=mount();t.after(()=>w.close());
  for(const role of ['member','owner']){
