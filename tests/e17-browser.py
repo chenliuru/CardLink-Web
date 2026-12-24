@@ -1,5 +1,5 @@
 """Run from repository root with Playwright Python and Chromium, offline."""
-import json, subprocess, pathlib, os, sys, tempfile
+import json, subprocess, pathlib, os
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlsplit
 self_claim=True
@@ -38,46 +38,30 @@ def tap(p,t):p.get_by_text(t,exact=True).filter(visible=True).last.click()
 def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
 def nav(p,area):hit(p,'.main-nav [data-area='+area+']')
-def chk(p,t):assert t in p.locator('body').inner_text(),t
-def openrow(p):
-    hit(p,'details.order-row:not([open]) summary')
 
+def check_board(p, owner, expected):
+    wait(p,'实时排表')
+    assert not p.get_by_text('生成分享图',exact=True).count()
+    assert not p.locator('script[src*="snapshot.js"]').count()
+    assert p.locator('.detail-share').is_visible()
+    assert p.locator('.board-header .export-button').count()==int(owner)
+    for mode, heading in [('按成员查看','成员'),('按套查看','套数')]:
+        tap(p,mode)
+        assert p.locator('.seat-table thead th').first.inner_text()==heading
+        cells=p.locator('.seat-table tbody td').all_inner_texts()
+        assert len(cells)==2 and cells.count('空位')==expected,cells
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 try:
     page=render('owner',320)
     wait(page,'我创建的车次')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
-    wait(page,'生成分享图')
-    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-    tap(page,'生成分享图')
-    page.locator('.snapshot-preview[src^="data:image/png"]').wait_for()
-    assert page.locator('.snapshot-preview').evaluate('(img)=>img.naturalWidth===1280')
-    assert page.locator('dialog').evaluate('(d)=>d.scrollWidth<=d.clientWidth')
-    with page.expect_download() as info:
-        tap(page,'保存当前图片')
-    download=info.value
-    assert download.suggested_filename.endswith('.png')
-    with tempfile.TemporaryDirectory() as tmp:
-        target=pathlib.Path(tmp)/'snapshot.png'
-        download.save_as(target)
-        assert target.read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
-    page.locator('#snapshot-type').select_option('vacancy')
-    assert '缺位招募图' in page.locator('.snapshot-download').get_attribute('download')
-    chk(page,'本页空位 2 张 · 全车空位 2 张')
-    assert page.locator('dialog').evaluate('(d)=>d.scrollWidth<=d.clientWidth')
-    with page.expect_download() as vacancy:
-        tap(page,'保存当前图片')
-    assert '缺位招募图' in vacancy.value.suggested_filename
-    assert vacancy.value.path().read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
-    page.locator('#snapshot-type').select_option('formed')
-    chk(page,'暂无已满员')
-    assert not page.locator('.snapshot-download[href],.snapshot-preview[src]').count()
-    tap(page,'关闭')
+    check_board(page,True,2)
     hit(page,'[data-role=member]')
     wait(page,'去认领')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
     wait(page,'选择认领数量')
-    assert not page.get_by_text('生成分享图',exact=True).count()
+    check_board(page,False,2)
     for member in ['甲','乙']:
         hit(page,'[aria-label="'+member+'增加数量"]')
     tap(page,'确认认领')
@@ -86,15 +70,8 @@ try:
     hit(page,'[data-role=owner]')
     nav(page,'car')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
-    tap(page,'生成分享图')
-    page.locator('#snapshot-type').select_option('formed')
-    chk(page,'成车 1 套 · 待锁车 1 套 · 已锁车 0 套')
-    assert page.locator('dialog').evaluate('(d)=>d.scrollWidth<=d.clientWidth')
-    with page.expect_download() as formed:
-        tap(page,'保存当前图片')
-    assert '成车图' in formed.value.suggested_filename
-    assert formed.value.path().read_bytes()[:8]==bytes.fromhex('89504E470D0A1A0A')
+    check_board(page,True,0)
     assert not errors,errors
-    print('PASS mobile 320px, board/vacancy/formed PNG, empty state, member claim, owner refresh')
+    print('PASS 320px owner/member boards, invitations, owner export, no image tools, live claims')
 finally:
     browser.close();pw.stop();db.stdin.close();db.wait(timeout=15)

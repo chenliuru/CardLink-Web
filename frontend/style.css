@@ -798,12 +798,4 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 }
 @media(max-width:380px){.home-layout .section-link span{display:none}}
 
-/* Share-image preview keeps the original invite link separate from the PNG. */
-.snapshot-button{white-space:nowrap}
-.snapshot-dialog [hidden]{display:none!important}
-.snapshot-dialog .snapshot-image-wrap{background:#f5f3fa;border:1px solid #e4dff4;border-radius:12px;overflow:hidden;margin:12px 0}
-.snapshot-preview{display:block;width:100%;height:auto}
-.snapshot-status{font-size:13px;color:#514591;margin:8px 0}
-.snapshot-download{display:flex;align-items:center;justify-content:center;flex:1.7;min-height:44px;background:#694ae1;color:white;border-radius:12px;text-decoration:none;font-weight:700;text-align:center}
-.snapshot-download:not([href]){opacity:.5;pointer-events:none}
-.snapshot-board-header{flex-wrap:wrap;justify-content:flex-start}
+.board-header{flex-wrap:wrap;justify-content:flex-start}
