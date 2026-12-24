@@ -71,7 +71,8 @@ test('E1.8.1 车主主页按跟车关系隔离同名车主，不显示管理操�
  calls.length=0;await click('.host-link');await settle();
  const dlg=q('.host-page');
  assert.equal(many('.host-page .profile-record').length,4);
- assert.doesNotMatch(dlg.textContent,/同名另一车主|冬季特典|编辑昵称|创建车次|地址管理|收款|订单管理|other/);
+ assert.doesNotMatch(dlg.textContent,/同名另一车主|冬季特典|编辑昵称|创建车次|地址管理|设置收款信息|订单管理|other/);
+ assert(q('.host-payment .car-payment'));assert(!q('.host-page img'));
  assert.match(dlg.textContent,/车主乙/);
  for(const [key,title] of [['我参与过','星光限定'],['已截车','历史车次'],['已取消','取消记录']]){
   await click('[data-filter="'+key+'"]');await settle();
@@ -481,17 +482,15 @@ test('E1.0.1 parcels combine fee stages while retaining exact row actions and re
  await click('[data-role=member]');await click('[data-key=member]');
  assert.deepEqual(labels(),['全部进度','补邮中','待发货','待收货']);
 });
-test('E1.0.2 member payment entry stays above the tabs and only requests the selected car on click',async t=>{
+test('E1.8.2 车次收款入口只在点击时按车次读取，不需要账单',async t=>{
  const {w,q,many,click,find}=mount();t.after(()=>w.close());
  const opened=[];
- augment(w,{'bills.list':async(p,next)=>p.carId?[
-  {car_id:'car2',owner_uid:'other',id:'wrong'},{car_id:'car0',owner_uid:'o',id:'right'}]:next(),
-  'payment.get':p=>{opened.push(p.billId);return {label:'模拟方式'}}});
+ augment(w,{'payment.get':p=>{opened.push(p.carId);return {label:'模拟方式'}}});
  await w.draw('member');await click('.car-card');
  assert(q('.car-overview + .car-payment + .detail-tools'));
  await click('[data-key=info]');assert.equal(many('.car-payment').length,1);
  assert(!q('.section-body .car-payment'));assert.deepEqual(opened,[]);
- await click('.car-payment');assert.deepEqual(opened,['right']);
+ await click('.car-payment');assert.deepEqual(opened,['car0']);
  assert.match(q('dialog').textContent,/模拟方式/);q('dialog .primary').click();await settle();
  await click('[data-key=board]');assert(q('.car-payment'));
  await find('收款码','车次信息与单价');assert(q('.finder-item'));
@@ -733,11 +732,31 @@ test('E1.3 owner edits a legacy code, uploads several files, handles bad images,
  await click(byName('清除收款信息'));q('.action-dialog .primary').click();await settle();
  assert.equal(many('.code-item').length,0);assert.equal(q('#payment-label').value,'');
 });
+test('E1.8.2 主页仅凭来源车次查看，关闭时保留筛选，不展示迟到的响应',async t=>{
+ const {w,q,click,input,calls}=mount();t.after(()=>w.close());
+ await w.draw('member');await settle();calls.length=0;
+ const original=w.stub.rpc;let count=0,release;
+ w.stub.rpc=async(name,args)=>{
+  if(name!=='cl_web_e182')return original(name,args);
+  count++;assert.equal(args.p_action,'payment.get');assert.deepEqual(Object.keys(args.p),['carId']);
+  assert.equal(args.p.carId,'car0');
+  if(count===1)return {error:{message:'内部错误'}};
+  if(count===3)await new Promise(resolve=>{release=resolve});
+  return {data:{codes:[],note:'测试说明'}};
+ };
+ await click('.host-link');await settle();input('#profile-query','海边');assert.equal(count,0);
+ await click('.host-payment button');await settle();assert.match(q('.host-payment-hint').textContent,/重试/);
+ await click('.host-payment button');await settle();assert.match(q('.code-reader').textContent,/测试说明/);
+ q('.action-dialog .primary').click();await settle();
+ assert.equal(q('#profile-query').value,'海边');assert(!calls.includes('bills.list'));
+ q('.host-payment button').click();await settle();q('.host-page').close();release();await settle();
+ assert(!q('.action-dialog'));assert.equal(count,3);
+});
 test('E1.3 member switches labelled codes in car and bill, loading only on demand',async t=>{
  const {w,q,many,click,calls}=mount();t.after(()=>w.close());
  const codes=['微信','支付宝'].map((name,i)=>({name,image:'data:image/jpeg;base64,'+Buffer.from([i]).toString('base64')}));
  augment(w,{'bills.list':async(p,next)=>(await next()).map(b=>({...b,car_id:'car0'})),
-  'payment.get':p=>{calls.push('payment.get');assert(p.billId);assert(!p.ownerUid);return {codes,note:'共用说明'}}});
+  'payment.get':p=>{calls.push('payment.get');if(calls.filter(op=>op==='payment.get').length===1)assert.equal(p.carId,'car0');else assert(p.billId);assert(!p.ownerUid);return {codes,note:'共用说明'}}});
  await w.draw('member');await click('.car-card');
  assert(!calls.includes('payment.get'));
  const switchCode=async()=>{

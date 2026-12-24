@@ -193,6 +193,11 @@ try:
     wait(invited,'仅展示本次受邀车次')
     assert invited.locator('.host-page .profile-record').count()==1
     assert '另一趟模拟车次' not in invited.locator('.host-page').inner_text()
+    hit(invited,'.host-payment button')
+    wait(invited,'车主尚未填写收款信息')
+    tap(invited,'关闭')
+    invited.locator('.action-dialog').wait_for(state='detached')
+    assert invited.locator('.host-page').is_visible()
     hit(invited,'.host-top button')
     invited.locator('.host-page').wait_for(state='detached')
     assert not invited.locator('[data-key=manage]').count()
