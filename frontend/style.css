@@ -800,6 +800,7 @@ button.code-add{width:100%;border:1px dashed var(--accent);background:#f6f4ff;co
 
 /* Share-image preview keeps the original invite link separate from the PNG. */
 .snapshot-button{white-space:nowrap}
+.snapshot-dialog [hidden]{display:none!important}
 .snapshot-dialog .snapshot-image-wrap{background:#f5f3fa;border:1px solid #e4dff4;border-radius:12px;overflow:hidden;margin:12px 0}
 .snapshot-preview{display:block;width:100%;height:auto}
 .snapshot-status{font-size:13px;color:#514591;margin:8px 0}

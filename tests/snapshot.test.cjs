@@ -17,10 +17,55 @@ test('分享图匿名且只把合法开放空位标作可认领',()=>{
 });
 test('截车及取消车不会生成虚假缺位，非车主拒绝',()=>{
  for(const c of [{...mock(),server_now:mock().cutoff},{...mock(),set_count:0}]){
-  const a=snapshot.build(c,'vacancy');assert.equal(a.count,0);assert.equal(a.pages[0].rows.length,0);
+  const a=snapshot.build(c,'vacancy');assert.equal(a.count,0);assert.equal(a.pages.length,0);
  }
  assert.throws(()=>snapshot.build({...mock(),is_owner:false},'board'),/仅车主/);
  assert.throws(()=>snapshot.build({...mock(),server_now:null},'board'),/时间/);
+});
+test('六人团前四名已满时只生成 E、F 缺位页，普通排表保持两页',()=>{
+ const c={...mock(),members:Array.from('ABCDEF',(name,i)=>({name,price_cents:100+i})),
+  sets:[{no:8,state:'locked',accept_vacancies:true}],set_count:1,
+  claims:[{status:'ACTIVE',set_no:8,member_ids:['A','B','C','D']}]};
+ const v=copy(snapshot.build(c,'vacancy'));
+ assert.equal(v.pages.length,1);assert.equal(v.count,2);
+ const members=c.members.map(m=>({name:m.name,price:m.price_cents}));
+ assert.deepEqual(v.pages[0].members,members.slice(4));
+ assert.deepEqual(v.pages[0].rows.map(r=>r.no),[8]);
+ const board=copy(snapshot.build(c,'board'));
+ assert.equal(board.pages.length,2);assert.equal(board.count,2);
+ assert.deepEqual(board.pages.flatMap(p=>p.members),members);
+ c.claims[0].member_ids.push('E','F');c.sets[0].state='formed';
+ assert.equal(snapshot.build(c,'vacancy').pages.length,0);
+});
+test('稀疏缺位跨成员及套数分页不重不漏，页内没有空白行列',()=>{
+ const names=Array.from('ABCDEFGH');
+ const sets=Array.from({length:23},(_,i)=>({no:i+1,state:'open'}));
+ const expected=[],claims=[];
+ for(const {no} of sets){
+  const free=no<=11?['A','C','D','F']:no===12?['A','H']:['H'];
+  expected.push(...free.map(name=>no+name));
+  claims.push({set_no:no,status:'ACTIVE',member_ids:names.filter(n=>!free.includes(n))});
+ }
+ const c={...mock(),sets,claims,set_count:sets.length,members:names.map((name,i)=>({name,price_cents:i+1}))};
+ const v=snapshot.build(c,'vacancy'),seen=[];
+ assert.equal(v.pages.length,4);
+ for(const p of v.pages){
+  assert.ok(p.rows.length<=10&&p.members.length<=4&&p.count>0);
+  const start=seen.length;
+  p.members.forEach((m,i)=>{
+   assert.equal(m.price,names.indexOf(m.name)+1);
+   assert.ok(p.rows.some(r=>r.cells[i]==='可认领'));
+  });
+  for(const r of p.rows){
+   assert.ok(r.cells.includes('可认领'));
+   r.cells.forEach((cell,i)=>{if(cell==='可认领')seen.push(r.no+p.members[i].name)});
+  }
+  assert.equal(p.count,seen.length-start);
+ }
+ assert.equal(v.count,expected.length);assert.deepEqual(seen.sort(),expected.sort());
+ const drawn=[],ctx={fillRect(){},fillText(t){drawn.push(t)},measureText(t){return {width:t.length*20}}};
+ snapshot.paint({getContext:()=>ctx},v,0);
+ assert.ok(drawn.some(t=>t.includes('本页空位 40 张')&&t.includes('全车可认领空位 57 张')));
 });
 test('大排表逐页包含全部卡位且绘图尺寸有界',()=>{
  const c=mock();c.members=Array.from({length:30},(_,i)=>({name:'成员'+i,price_cents:123}));c.sets=Array.from({length:100},(_,i)=>({no:i+1,state:'open'}));c.claims=[];
@@ -53,9 +98,19 @@ test('真实 DOM 分享图入口刷新数据、预览、切换图片及拒绝非
  assert.match(w.document.querySelector('.snapshot-download').download,/当前排表图/);
  const type=w.document.querySelector('#snapshot-type');type.value='vacancy';type.dispatchEvent(new w.Event('change'));
  assert.match(w.document.querySelector('.snapshot-download').download,/缺位招募图/);
- assert.match(w.document.querySelector('.snapshot-status').textContent,/3 张/);
+ assert.match(w.document.querySelector('.snapshot-status').textContent,/本页空位 3 张 · 全车空位 3 张/);
  w.document.querySelector('dialog button').click();assert.equal(w.document.querySelector('dialog'),null);
- w.setRole('member');await assert.rejects(w.openSnapshot('private-car-id'),/车主/);assert.equal(w.getCalls(),1);
+ w.testCar={...mock(),server_now:mock().cutoff};await w.openSnapshot('private-car-id');
+ const toggle=value=>{const s=w.document.querySelector('#snapshot-type');s.value=value;s.dispatchEvent(new w.Event('change'))};
+ const link=w.document.querySelector('.snapshot-download');
+ toggle('vacancy');
+ assert.match(w.document.querySelector('.snapshot-status').textContent,/没有可认领空位/);
+ assert.ok(link.hidden&&!link.hasAttribute('href')&&!link.hasAttribute('download'));
+ assert.ok(w.document.querySelector('#snapshot-page').hidden);
+ assert.ok(!w.document.querySelector('.snapshot-preview').hasAttribute('src'));
+ toggle('board');assert.ok(!link.hidden&&link.hasAttribute('href'));
+ assert.equal(w.getCalls(),2);w.document.querySelector('dialog button').click();
+ w.setRole('member');await assert.rejects(w.openSnapshot('private-car-id'),/车主/);assert.equal(w.getCalls(),2);
  w.setRole('owner');w.testCar={...mock(),is_owner:false};await assert.rejects(w.openSnapshot('private-car-id'),/车主/);assert.equal(w.document.querySelector('dialog'),null);
  dom.window.close();
 });
