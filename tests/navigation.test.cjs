@@ -842,3 +842,91 @@ test('E1.6.8 member without own cars keeps normal groups',async t=>{
  augment(w,{list:async(p,next)=>(await next()).filter(c=>!c.is_owner)});
  await w.draw('member');assert(!q('[data-key=created]'));assert.equal(many('.car-card').length,2);
 });
+
+test('E1.8.3 定价草稿往返独立、首切手动沿用单价、发布预览核对车规',async t=>{
+ const {w,q,many,input,click,text}=mount();t.after(()=>w.close());
+ await w.draw('owner');await click('[aria-label="创建车次"]');
+ input('#title','测试');input('#artist','测试团');input('#total','100');input('#desc','测试说明');
+ const change=mode=>{q('#mode').value=mode;q('#mode').dispatchEvent(new w.Event('change'));};
+ await click(many('button').find(x=>x.textContent.includes('添加成员')));
+ const rates=many('[id^=mval]'),names=many('[id^=mname]');
+ names[0].value='甲';names[1].value='乙';
+ rates[0].value='1.5';rates[1].value='0.5';
+ change('manual');assert.deepEqual(rates.map(r=>Number(r.value)),[75,25]);
+ rates[0].value='60';rates[1].value='40';
+ change('rate');assert.deepEqual(rates.map(r=>r.value),['1.5','0.5']);
+ change('manual');assert.deepEqual(rates.map(r=>r.value),['60','40']);
+ change('rate');await click('.panel>.primary');
+ assert.match(text(),/倍率调价.*75.00.*25.00.*多带可挤.*上车不退.*囤货 30 天.*测试说明/);
+ await click('.panel>button');assert.equal(q('#mode').value,'rate');
+ rates[0].value='';change('manual');change('rate');assert.equal(rates[0].value,'');
+});
+function simulatePhotos(w){
+ const pending=new Map();
+ w.URL.createObjectURL=file=>file.name;w.URL.revokeObjectURL=()=>{};
+ w.Image=class {width=400;height=400;decode(){return new Promise((resolve,reject)=>pending.set(this.src,{resolve,reject}));}};
+ w.HTMLCanvasElement.prototype.getContext=function(){return {fillRect(){},drawImage:img=>{this.tag=img.src}}};
+ w.HTMLCanvasElement.prototype.toDataURL=function(){return 'data:image/jpeg;base64,'+Buffer.from(this.tag).toString('base64')};
+ return (input,name)=>{
+  Object.defineProperty(input,'files',{configurable:true,value:[new w.File(['test'],name,{type:'image/jpeg'})]});
+  input.dispatchEvent(new w.Event('change'));return pending.get(name);
+ };
+}
+test('E1.8.3 选图乱序、旧图失败和等待新图时不允许误发布',async t=>{
+ const {w,q,click,input}=mount();t.after(()=>w.close());
+ const select=simulatePhotos(w);
+ await w.draw('owner');await click('[aria-label="创建车次"]');
+ input('#title','测试');input('#artist','测试团');input('#total','100');input('[id^=mname]','甲');
+ const file=q('#face');
+ for(const end of ['resolve','reject']){
+  const first=select(file,'A'),last=select(file,'B');
+  last.resolve();await settle();first[end](Error('旧图失败'));await settle();
+  assert(q('.face-preview img').src.endsWith('Qg=='));
+ }
+ const first=select(file,'C'),last=select(file,'D');
+ first.resolve();await settle();q('.panel>.primary').click();await settle();
+ assert.match(q('#notice').textContent,/等待图片/);assert(!q('.face-preview img'));
+ last.resolve();await settle();await click('.panel>.primary');assert(q('.cover').src.endsWith('RA=='));
+ let payload;
+ augment(w,{create:p=>{payload=p;return {id:'car1'}}});
+ q('.panel>.primary').click();await settle();assert(payload.face.endsWith('RA=='));
+});
+test('E1.8.3 排表变化保留选择，减套提示，重新预览，切车或截车不恢复',async t=>{
+ const {w,q,click,text}=mount({clock:true});t.after(()=>w.close());
+ let size=3,closed=false,preview;
+ augment(w,{
+  detail:async(p,next)=>({...await next(),set_count:size,cutoff:closed?'2000-01-01':'2099-01-01'}),
+  'board.check':()=>({revision:42,closed:false}),
+  'claims.preview':p=>{preview=p;return {accepted_count:1,price_cents:3000,results:[{kind:'VACANT',set_no:1,member_ids:['星']}]}},
+  'claims.confirm':()=>assert.fail('不允许自动提交')
+ });
+ await w.draw('member');await w.direct('car0');
+ const refresh=()=>click('.back-line [aria-label="刷新"]');
+ await click('[aria-label="星增加数量"]');await click('[aria-label="星增加数量"]');
+ w.performance.now=()=>25000;await w.probe();assert.match(q('.board-hint').textContent,/已保留/);
+ await refresh();assert.equal(q('.claim-quantity').textContent,'2');assert.match(q('.claim-total').textContent,/60.00/);
+ size=1;await refresh();assert.match(text(),/星 2 → 1/);assert.equal(q('.claim-quantity').textContent,'1');
+ assert(!preview);await click('.claim-confirm');await settle();
+ assert.equal(preview.quantities.星,1);assert(q('dialog[open]'));
+ await click('.claim-dialog-actions .quiet');await w.direct('car2');assert.equal(q('.claim-quantity').textContent,'0');
+ await click('[aria-label="星增加数量"]');closed=true;await refresh();assert(!q('.claim-confirm'));assert.match(text(),/已截车/);
+});
+test('E1.8.3 付款已提交与结果未知分开提示，重复刷新只读不重传',async t=>{
+ for(const timeout of [false,true]){
+  const {w,q,many,click,text}=mount();t.after(()=>w.close());
+  const select=simulatePhotos(w);
+  await w.draw('member');await click('[data-area=bill]');
+  let writes=0,offline=true;
+  augment(w,{
+   'proof.submit':()=>{writes++;if(timeout)throw Error('Network timeout');return {id:'ok'}},
+   'bills.list':(_,next)=>{if(offline)throw Error('刷新失败');return next()}
+  });
+  const upload=many('button').find(b=>b.textContent==='上传付款凭证');
+  await click(upload);select(q('#bill-proof-file'),'凭证').resolve();await settle();
+  await click('dialog .primary');await settle();
+  assert(!upload.isConnected);assert.match(text(),timeout?/提交结果待核对/:/凭证已提交.*无需重复提交/);
+  assert.equal(q('.panel button').textContent,'只刷新账单');
+  q('.panel button').click();await settle();assert.match(q('#notice').textContent,/稍后再刷新/);
+  offline=false;await click('.panel button');assert(q('#bill-search'));assert.equal(writes,1);
+ }
+});

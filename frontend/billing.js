@@ -89,12 +89,41 @@ function billLines(lines){
   el('span',{},'第'+l.set_no+'套 · '+l.member+(l.cancelled_at?(l.cancel_reason==='TRANSFER'?'（已转位）':'（已取消）'):'')),
   el('strong',{},cash(l.amount_cents)))));
 }
+// A successful write must never be retried just because its follow-up read failed.
+async function submitAndRefresh(write,refresh,message,area='账单'){
+ const account=me;
+ let receipt;
+ function retryPage(title,detail){
+  if(me!==account)return;
+  panel(el('h1',{},title),el('p',{class:'status',role:'status'},detail),
+   button('只刷新'+area,async()=>{
+    if(me!==account)return;
+    try{await refresh();}catch{tell(area+'暂时无法加载，请稍后再刷新。');}
+   },'primary'));
+ }
+ try{receipt=await write();}
+ catch(error){
+  if(!/network|failed to fetch|load failed|timeout|timed out|断网|网络|超时/i.test(error.message||''))throw error;
+ }
+ if(me!==account)return;
+ if(receipt==null){
+  retryPage('提交结果待核对','尚未收到确认，请刷新'+area+'核对结果，避免重复提交。');
+  return;
+ }
+ const summary=typeof message==='function'?message(receipt):message;
+ try{await refresh();}
+ catch{
+  retryPage(summary,area+'暂未刷新，无需重复提交。');
+  return;
+ }
+ if(me===account)tell(summary);
+}
 async function submitBillProof(b,refresh){
   const image=await paymentProofDialog({amount:b.active_cents,detail:'车主 '+b.owner_name+' · '+billTitle(b),
    title:b.status==='REJECTED'?'重新上传凭证':'上传付款凭证'});
   if(!image)return;
-  await billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()});
-  await refresh();tell('凭证已提交，等待车主核款。');
+  await submitAndRefresh(()=>billRpc('proof.submit',{billId:b.id,expectedCents:b.active_cents,image,commandId:crypto.randomUUID()}),
+   refresh,'凭证已提交，等待车主核款。');
 }
 function pendingProofControls(b,pending,refresh){
  const batch=b.pending_batch;
@@ -122,9 +151,8 @@ function pendingProofControls(b,pending,refresh){
     (total!==amount?'本次凭证对应的差额也会撤销。':'')+'不会发生真实退款。';
    if(!await askDialog({title:'撤回'+label,message:text,summary:summary(),confirmLabel:'确认撤回',danger:true}))return;
   }
-  await billRpc(swap?'proof.replace':'proof.withdraw',payload);
-  await refresh();
-  tell(swap?'已更换'+label+'，等待车主核款。':'已撤回'+label+'。'+(total?'可按当前金额重新上传。':''));
+  await submitAndRefresh(()=>billRpc(swap?'proof.replace':'proof.withdraw',payload),refresh,
+   swap?'已更换'+label+'，等待车主核款。':'已撤回'+label+'。'+(total?'可按当前金额重新上传。':''));
  };
  const viewBatch=async()=>{
   const value=await c24Rpc('batch.get',{batchId:batch.id});
@@ -141,7 +169,8 @@ function billCard(b,view,refresh,allowBatch=true){
  const paidAction=async()=>{
   const note=await askDialog({title:'人工确认收款',message:shipping?'仅模拟确认补邮，无需真实转账。':'仅在双方已确认收款后操作。系统不会执行支付或核验资金。',summary:el('div',{},(shipping?billTitle(b):b.car_title)+' · '+b.member_name+' · '+cash(b.active_cents)),reasonLabel:'确认说明',confirmLabel:'确认已付款'});
   if(note===null)return;
-  await billRpc('bills.manualPaid',{billId:b.id,expectedCents:b.active_cents,note,commandId:crypto.randomUUID()});await refresh();tell('已记录车主确认付款。');
+  await submitAndRefresh(()=>billRpc('bills.manualPaid',{billId:b.id,expectedCents:b.active_cents,note,commandId:crypto.randomUUID()}),
+   refresh,'已记录车主确认付款。');
  };
  const extendAction=async()=>{
   const due=input('bill-extend-due',dateInput(Math.max(Date.parse(b.due_at),Date.now())+86400000),'datetime-local');
@@ -162,8 +191,8 @@ function billCard(b,view,refresh,allowBatch=true){
   const billChanged=b.private_resolution==='PENDING'||Number(b.active_cents)!==Number(pending.submitted_cents);
   const note=await askDialog({title:decision==='APPROVED'?'确认核款通过':'驳回付款凭证',message:billChanged?'订单有变动，请核对凭证金额和当前账单。原凭证与提交金额会保留。':decision==='APPROVED'?(shipping?'通过后可继续模拟打包与发货。':'确认已核实付款后再操作，系统不会自动核验或转账。'):'车员可按驳回原因重新提交。',summary:el('div',{},'凭证金额 '+cash(pending.submitted_cents)+' · 当前账单 '+cash(b.active_cents)),reasonLabel:decision==='REJECTED'?'驳回原因':billChanged?'核款说明':null,confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
   if(note===null)return;
-  await billRpc('proof.review',{billId:b.id,proofId:pending.id,expectedCents:b.active_cents,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()});
-  await refresh();tell(decision==='APPROVED'?'核款已通过。':'已驳回，车员可查看原因。');
+  await submitAndRefresh(()=>billRpc('proof.review',{billId:b.id,proofId:pending.id,expectedCents:b.active_cents,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()}),
+   refresh,decision==='APPROVED'?'核款已通过。':'已驳回，车员可查看原因。');
  };
  const proofBox=proofs.length?el('div',{class:'bill-proof-list'},el('h3',{},'付款凭证'),...proofs.map(p=>el('div',{class:'bill-proof-row'},el('div',{},el('strong',{},({PENDING:'待核款',APPROVED:'核款通过',REJECTED:'已驳回'})[p.status]||p.status),el('p',{class:'bill-meta'},cash(p.submitted_cents)+' · '+formatTime(p.created_at)),p.review_note?el('p',{},'说明：'+p.review_note):null),button('查看凭证',()=>viewProof(p),'quiet')))):null;
  const events=b.events||[];
@@ -307,14 +336,16 @@ async function submitBatch(list,refresh,scope=null){
  const image=await paymentProofDialog({amount:preview.total_cents,detail:'同一车主的 '+ids.length+' 笔账单合并提交一张凭证。',
   title:'合并付款 · 上传付款凭证',fileId:'batch-proof-file',confirmLabel:'提交合并凭证'});
  if(!image)return;
- await c24Rpc('batch.submit',{billIds:ids,image,submittedCents:preview.total_cents,commandId:crypto.randomUUID()});await refresh();tell('合并付款凭证已提交。');
+ await submitAndRefresh(()=>c24Rpc('batch.submit',{billIds:ids,image,submittedCents:preview.total_cents,commandId:crypto.randomUUID()}),
+   refresh,'合并付款凭证已提交。');
 }
 async function reviewBatch(batch,refresh,decision){
  const value=await c24Rpc('batch.get',{batchId:batch.id});
  const image=el('img',{src:value.image,alt:'合并付款凭证',class:'bill-proof-image'});
  const note=await askDialog({title:decision==='APPROVED'?'通过合并付款':'驳回合并付款',message:batch.user_name+' · '+cash(batch.submitted_cents),summary:image,reasonLabel:decision==='REJECTED'?'驳回原因':null,confirmLabel:decision==='APPROVED'?'确认通过':'确认驳回',danger:decision==='REJECTED'});
  if(note===null)return;
- await c24Rpc('batch.review',{batchId:batch.id,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()});await refresh();tell(decision==='APPROVED'?'合并付款已核款通过。':'已驳回合并付款，车员可重新提交。');
+ await submitAndRefresh(()=>c24Rpc('batch.review',{batchId:batch.id,decision,note:typeof note==='string'?note:'',commandId:crypto.randomUUID()}),
+   refresh,decision==='APPROVED'?'合并付款已核款通过。':'已驳回合并付款，车员可重新提交。');
 }
 async function createExtraBill(source,refresh){
  const amount=input('extra-amount', '', 'number',{min:0.01,step:'0.01'}),title=input('extra-title','补款','text',{maxlength:120}),due=input('extra-due',dateInput(Date.now()+7*86400000),'datetime-local'),instruction=textArea('extra-instruction','',1000);

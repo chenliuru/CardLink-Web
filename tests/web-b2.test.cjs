@@ -27,7 +27,7 @@ test('B2 web UI uses server planning and a single quantity-confirmation entry', 
     "b2Rpc('orders.cancel'", "billRpc('sets.lock'", "b2Rpc('sets.reduce'", '实时排表', '分批锁车', '减少套数',
     "class:'claim-stepper'", '确认认领', '当前排表'
   ]) assert.ok(app.includes(token), `missing UI token: ${token}`);
-  assert.match(app, /const claimBox=c\.is_owner\?null:claimForm\(c,byMember\);/);
+  assert.match(app, /const claimBox=c\.is_owner\?null:claimForm\(c,byMember,selection\);/);
   assert.doesNotMatch(app.slice(app.indexOf('function claimForm(')), /button\('预览排位'/);
 });
 

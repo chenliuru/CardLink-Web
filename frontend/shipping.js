@@ -202,10 +202,9 @@ async function shipRequest(ids){
  });
  if(!payment)return;
  const expectedCents=price().total;
- const order=await shipRpc('parcel.create',{...fields.read(),ids:items().map(x=>x.id),stockIds,quantities:picker.quantities(),
-  ruleRevision:rule.revision,expectedCents,...payment,commandId:crypto.randomUUID()});
- await shippingPage('member');
- tell('发货申请已提交。'+(order.pay_cents?'已提交模拟付款凭证 '+cash(order.pay_cents)+'，等待车主核款。':'无需付款，等待车主打包。'));
+ await submitAndRefresh(()=>shipRpc('parcel.create',{...fields.read(),ids:items().map(x=>x.id),stockIds,quantities:picker.quantities(),
+  ruleRevision:rule.revision,expectedCents,...payment,commandId:crypto.randomUUID()}),
+  ()=>shippingPage('member'),order=>'发货申请已提交。'+(order.pay_cents?'已提交模拟付款凭证 '+cash(order.pay_cents)+'，等待车主核款。':'无需付款，等待车主打包。'),'发货单');
 }
 function stockDeadline(row,now=Date.now()){
  const remaining=Date.parse(row.storage_due_at)-now;
@@ -308,9 +307,9 @@ async function appendCards(s,refresh){
     (extra()>due()?'，抵扣 '+cash(extra()-due()):'')+'。邮费不变。'
   }));
  if(!payment)return;
- const result=await shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,quantities:picker.quantities(),
-  expectedCents:total(),...payment,commandId:crypto.randomUUID()});
- await refresh();tell('已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已提交模拟付款凭证 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'));
+ await submitAndRefresh(()=>shipRpc('parcel.append',{id:s.id,revision:s.revision,ids:ids(),charges:s.charges,quantities:picker.quantities(),
+  expectedCents:total(),...payment,commandId:crypto.randomUUID()}),
+  refresh,result=>'已追加 '+ids().length+' 张。'+(result.total_cents==null?'等待车主设置邮费。':result.pay_cents?'已提交模拟付款凭证 '+cash(result.pay_cents)+'，等待车主核款。':'本次无需付款。'),'发货单');
 }
 function shipStatus(s,view='owner'){
  if(s.received_at)return '已完成';
