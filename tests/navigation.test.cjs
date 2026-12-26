@@ -1032,3 +1032,45 @@ test('E1.10.2 车员选位在车规页也受保护，刷新保留选择，清空
  assert(!q('.car-overview'));await w.direct('car2');assert.equal(q('.claim-quantity').textContent,'0');
  assert(!calls.some(x=>/claims.confirm|create/.test(x)));
 });
+
+test('E1.10.3 opening a car retries the exact request; refresh failure never retries the write',async t=>{
+ const {w,q,many,click,input,text}=mount();t.after(()=>w.close());
+ const sent=[];let readFails=true;
+ augment(w,{create:p=>{sent.push(JSON.stringify(p));if(sent.length===1)throw Error('network timeout');return {id:'car1'}},
+  detail:(p,next)=>{if(readFails)throw Error('network timeout');return next();}});
+ await w.draw('owner');await click('[aria-label="开车"]');
+ input('#title','重试测试');input('#artist','测试团');input('#total','100');input('[id^=mname]','星');
+ await click('.panel>.primary');await click('.panel>.primary');
+ assert.match(text(),/开车结果待核对/);assert(!many('.panel button').some(b=>b.textContent.includes('返回修改')));
+ await click('[data-area=car]');assert.match(q('.action-dialog').textContent,/可能已经成功/);await click('.action-dialog .quiet');
+ await click('.panel>.primary');assert.equal(sent.length,2);assert.equal(sent[0],sent[1]);
+ assert.match(text(),/车次已保存至云端/);assert.match(text(),/无需重复提交/);
+ readFails=false;await click('.panel>.primary');assert(q('.car-overview'));assert.equal(sent.length,2);
+});
+
+test('E1.10.3 single extra bill retries identical payload after unknown result',async t=>{
+ const {w,q,many,click,input,text}=mount();t.after(()=>w.close());
+ const sent=[];
+ augment(w,{'extra.create':p=>{sent.push(JSON.stringify(p));if(sent.length===1)throw Error('Failed to fetch');return {ok:true,bill_id:'extra1'}}});
+ await w.draw('owner');await click('[data-area=bill]');
+ const open=many('button').find(b=>b.textContent==='创建补款');assert(open);await click(open);
+ input('#extra-amount','2.50');input('#extra-title','模拟补款');await click('.action-dialog .primary');
+ assert.match(text(),/补款结果待核对/);assert.match(text(),/模拟补款/);
+ q('.panel>.primary').click();await settle();
+ assert.equal(sent.length,2);assert.equal(sent[0],sent[1]);assert.match(q('#notice').textContent,/补款账单已创建/);
+});
+
+test('E1.10.3 bulk supplementary bills keep immutable allocations when retrying a missing receipt',async t=>{
+ const {w,q,click,input,text}=mount();t.after(()=>w.close());
+ const order={id:'o',ref:'p',set:1,cards:['星'],name:'甲',cost:440,parcels:[]},sent=[];
+ augment(w,{'extra.scope':()=>[order],'extra.preview':()=>[{...order,cards:1,orders:[order],suggested:200,prior:0}],
+  'extra.issue':p=>{sent.push(JSON.stringify(p));return sent.length===1?null:{count:1,total:200}}});
+ await w.draw('owner');await click('[data-area=bill]');await click('.bulk-extra');
+ q('#extra-car').value='car1';q('#extra-car').dispatchEvent(new w.Event('change'));await settle();
+ await click('.extra-person');input('#extra-name','模拟运费');input('#extra-price','2');
+ await click('.extra-editor .primary');await click('dialog .primary');await settle();
+ assert.match(text(),/批量补款结果待核对/);assert(!q('#extra-name'));assert.equal(sent.length,1);
+ q('.panel>.primary').click();await settle();assert.equal(sent.length,2);assert.equal(sent[0],sent[1]);
+ assert.match(text(),/已发起 1 笔补款 · ¥2.00/);
+ await click('.extra-editor .primary');assert.equal(q('#bill-search').value,'模拟运费');
+});

@@ -222,3 +222,22 @@ test('clipboard failure reveals selectable invitation URL without falsely report
  assert.equal(h.feedback.textContent,'无法自动复制，请长按下方链接复制。');
  assert.equal(h.manual.value,h.link);assert.equal(h.manual.hidden,false);assert.equal(h.manual.selected,true);
 });
+
+test('E1.10.3 ambiguous claim stays on the original command even after another error',async()=>{
+ const h=harness({plans:[plan(1,[good],1,3000)],confirmReplies:[new Error('network timeout'),new Error('STALE_PREVIEW'),{results:[good]}]});
+ h.byAria('1增加数量').onClick();await h.button('预览上车').onClick();await h.button('确认上车').onClick();
+ assert.match(h.text(h.dialog),/上车结果待核对/);assert(!h.button('返回修改'));assert(h.dialog.open);
+ await h.button('核对本次上车').onClick();assert.match(h.text(h.dialog),/上车结果待核对/);
+ await h.button('核对本次上车').onClick();
+ assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm','claims.confirm','claims.confirm']);
+ assert.deepEqual(h.calls[1].p,h.calls[2].p);assert.deepEqual(h.calls[1].p,h.calls[3].p);
+ assert.equal(h.byAria('1上车数量').textContent,'0');assert.equal(h.refreshed.length,1);
+});
+test('E1.10.3 leaving ambiguous claim clears selections and only reads board',async()=>{
+ const h=harness({plans:[plan(1,[good],1,3000)],confirmReplies:[new Error('network timeout')]});
+ h.byAria('1增加数量').onClick();await h.button('预览上车').onClick();await h.button('确认上车').onClick();
+ await h.button('返回核对排表').onClick();
+ assert.equal(h.byAria('1上车数量').textContent,'0');assert(h.button('预览上车').disabled);
+ assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm']);assert.equal(h.refreshed.length,1);
+ assert.match(h.notices.at(-1),/不要重复上车/);
+});

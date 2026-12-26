@@ -73,6 +73,7 @@ function currentDraft(){return pageDrafts.get(root.firstElementChild)?.()||null;
 async function allowLeaveDraft(){
  const draft=currentDraft();
  if(!draft)return true;
+ if(draft==='pending-write')return !!await askDialog({title:'离开结果核对？',message:'本次提交可能已经成功。离开后不能继续核对原请求，请先查看已有记录，避免重复提交。',cancelLabel:'继续核对',confirmLabel:'离开并核对记录',danger:true});
  return !!await askDialog({title:'离开当前页面？',message:draft==='car'?'当前开车信息尚未发布，离开后填写的内容将丢失。':'当前选择的车位尚未提交，离开后需要重新选择。',cancelLabel:draft==='car'?'继续编辑':'保留车位选择',confirmLabel:'放弃并离开',danger:true});
 }
 function leaveDraft(open){

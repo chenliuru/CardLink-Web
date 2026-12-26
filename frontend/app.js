@@ -9,6 +9,46 @@ function panel(...items){boardWatch?.stop();boardWatch=null;clearInterval(countd
 function setPageMode(mode){document.body.classList.toggle('auth-screen',mode==='auth');document.body.classList.toggle('app-screen',mode!=='auth');}
 function tell(message=''){notice.textContent=message;}
 async function run(fn){if(working)return;working=true;tell();try{await fn();}catch(err){tell(err?.message||'操作失败，请重试');}finally{working=false;}}
+// Retry only the original idempotent command, never a newly edited payload.
+async function replayableWrite({kind,summary,write,valid,success,refresh,check,toast=true}){
+ const account=me;let uncertain=false,finished=false,running=false;
+ const current=()=>me===account;
+ function readOnly(title,message,open){
+  if(!current())return;
+  panel(el('h1',{},title),el('p',{class:'status',role:'status'},message),
+   button('只刷新记录',async()=>{if(!current())return;try{await open();}catch{tell('记录暂时无法加载，请稍后再刷新。');}},'primary'));
+ }
+ function recovery(){
+  if(!current())return;
+  panel(el('h1',{},kind+'结果待核对'),el('p',{class:'status',role:'status'},summary),
+   el('p',{},'尚未收到云端确认。核对时将沿用本次请求编号和原始内容；若已成功，不会重复提交。请不要另建相同记录。'),
+   button('核对本次'+kind,attempt,'primary'),button('查看已有记录',async()=>{
+    if(!await askDialog({title:'离开结果核对？',message:'本次操作可能已经成功。离开后不能在这里重试原请求，请先查看已有记录，避免重复创建。',confirmLabel:'离开并核对记录',cancelLabel:'继续核对'}))return;
+    try{await check();}catch{readOnly(kind+'结果待核对','本次结果仍不明确，请先查看已有记录，不要重复提交。',check);}
+   },'quiet'));
+  protectDraft(()=>finished?null:'pending-write');
+ }
+ async function attempt(){
+  if(!current()||finished||running)return;
+  running=true;
+  try{
+   let receipt;
+   try{receipt=await write();}
+   catch(error){
+    if(!uncertain&&!/network|failed to fetch|load failed|timeout|timed out|offline|connection|502|503|504|断网|网络|超时|连接失败|服务暂不可用/i.test(String(error?.message||error)))throw error;
+    uncertain=true;recovery();return;
+   }
+   if(!current())return;
+   if(!valid(receipt)){uncertain=true;recovery();return;}
+   finished=true;
+   const message=success(receipt);
+   try{await refresh(receipt);}
+   catch{readOnly(message,'云端已确认成功，记录暂未刷新，无需重复提交。',()=>refresh(receipt));return;}
+   if(current()&&toast)tell(message);
+  }finally{running=false;}
+ }
+ await attempt();
+}
 // Application dialogs never expose the hosting domain as a browser prompt.
 function askDialog({title,message,summary=null,reasonLabel=null,confirmLabel='确认',cancelLabel='返回',danger=false,validate=null}){
  return new Promise((resolve,reject)=>{
@@ -664,7 +704,7 @@ function createForm(copy=null,pricing=null){
   el('h2',{},'车规与囤货规则'),el('p',{},seat.selectedOptions[0].textContent+' · '+returns.selectedOptions[0].textContent),
   el('p',{},'截车：'+formatTime(payload.cutoff)+'（北京时间）'),
   el('p',{},'囤货 '+storage_days+' 天 · '+storage.selectedOptions[0].textContent),
-  payload.description?el('p',{class:'description'},payload.description):null,el('div',{class:'status'},'开车后价格及成员名单将冻结。'),button('确认开车',async()=>{const res=await carRpc('create',payload);dirty=false;await detail(res.id);tell('车次已保存至云端');},'primary'));
+  payload.description?el('p',{class:'description'},payload.description):null,el('div',{class:'status'},'开车后价格及成员名单将冻结。'),button('确认开车',()=>replayableWrite({kind:'开车',summary:payload.title+' · '+payload.set_count+' 套 · '+cash(payload.total_cents)+'/套',write:()=>carRpc('create',payload),valid:r=>typeof r?.id==='string'&&!!r.id,success:()=>{dirty=false;return '车次已保存至云端';},refresh:r=>detail(r.id),check:()=>home('owner')}),'primary'));
   dirty=true;protectDraft(()=>dirty?'car':null);
  },'primary');
  panel(form,next);protectDraft(()=>dirty?'car':null);
@@ -858,20 +898,20 @@ function claimForm(c,byMember=false,selection=new Map()){
  const dialogBody=el('div',{class:'claim-dialog-body'});
  const renderDialog=(...items)=>dialogBody.replaceChildren(...items.flat(Infinity).filter(item=>item!=null));
  const dialog=el('dialog',{class:'claim-dialog','aria-labelledby':'claim-dialog-title'},dialogBody);
- let busy=false;
- const update=()=>{let n=0,amount=0;selection.clear();for(const r of rows){if(r.count)selection.set(r.name,r.count);n+=r.count;amount+=r.count*r.price;r.value.textContent=String(r.count);r.minus.disabled=busy||r.count===0;r.plus.disabled=busy||r.count>=quantityLimit;}total.replaceChildren(el('span',{},'共 '+n+' 张'),el('strong',{},cash(amount)));confirm.disabled=busy||n===0;};
+ let busy=false,uncertain=false,blocked=false;
+ const update=()=>{let n=0,amount=0;selection.clear();for(const r of rows){if(r.count)selection.set(r.name,r.count);n+=r.count;amount+=r.count*r.price;r.value.textContent=String(r.count);r.minus.disabled=busy||blocked||r.count===0;r.plus.disabled=busy||blocked||r.count>=quantityLimit;}total.replaceChildren(el('span',{},'共 '+n+' 张'),el('strong',{},cash(amount)));confirm.disabled=busy||blocked||n===0;};
  for(const m of c.members){
   const requested=selection.get(m.name)||0,count=Math.min(requested,quantityLimit);
   if(requested!==count)adjusted.push(m.name+' '+requested+' → '+count+' 张');
   const r={name:m.name,price:m.price_cents,count,value:el('output',{class:'claim-quantity','aria-live':'polite','aria-label':m.name+'上车数量'},'0')};
-  const change=delta=>{if(busy)return;r.count=Math.max(0,Math.min(quantityLimit,r.count+delta));update();};
+  const change=delta=>{if(busy||blocked)return;r.count=Math.max(0,Math.min(quantityLimit,r.count+delta));update();};
   r.minus=el('button',{type:'button',class:'claim-step','aria-label':m.name+'减少数量',onClick:()=>change(-1)},'−');
   r.plus=el('button',{type:'button',class:'claim-step','aria-label':m.name+'增加数量',onClick:()=>change(1)},'＋');
   r.row=el('div',{class:'claim-member-row'},el('div',{class:'claim-member-info'},el('strong',{},m.name),el('small',{},cash(m.price_cents))),el('div',{class:'claim-stepper'},r.minus,r.value,r.plus));
   rows.push(r);
  }
  const close=()=>{dialog.close();confirm.focus();};
- dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+ dialog.addEventListener('cancel',event=>{if(busy||uncertain)event.preventDefault();});
  const heading=(title,desc)=>[el('h2',{id:'claim-dialog-title'},title),desc?el('p',{class:'claim-dialog-desc'},desc):null];
  const loadBoard=async()=>{try{return claimBoard(await b2Rpc('detail',{id:c.id}));}catch{return el('p',{class:'claim-dialog-desc'},'当前排表读取失败，请返回车次刷新后重试。');}};
  const resultRows=results=>el('div',{class:'claim-result-list'},...results.map(item=>{const reject=item.kind==='REJECTED';return el('div',{class:'claim-plan-row'},el('div',{},el('strong',{},'组合 '+item.member_ids.join('、')),el('small',{},item.victim?'第'+item.set_no+'套 · 将影响 '+item.victim.user_name+'（'+item.victim.member_ids.join('、')+'）':reject?'整组暂无符合车规的位置':'第'+item.set_no+'套')),el('span',{class:'claim-result-tag '+(reject?'failed':'ok')},reject?'未排入':item.auto_locked?'上车即锁车':item.kind==='SQUEEZE'?'可挤位':'可上车'));}));
@@ -885,13 +925,17 @@ function claimForm(c,byMember=false,selection=new Map()){
   const summary=accepted?failed.length?'部分组合可以排入。确认后仅提交成功的组合。':'以下组合可以排入，请确认上车。':'当前组合无法完整排入任何符合车规的套数，请查看排表并调整组合。';
   const board=(failed.length||!accepted||changed)?await loadBoard():null;
   const errorBox=el('p',{class:'claim-submit-error',role:'alert'});
-  const submit=button(failed.length?'确认可上车的组合':'确认上车',async()=>{
+  let submit;
+  const send=async()=>{
+   if(busy)return;
    busy=true;submit.disabled=true;errorBox.textContent='';
    try{
     const response=await b2Rpc('claims.confirm',{carId:c.id,quantities:current.q,commandId:current.commandId,revision:current.plan.revision,digest:current.plan.digest});
+    if(!Array.isArray(response?.results))throw Error('未收到确认结果');
+    uncertain=false;
     for(const r of rows)r.count=0;
     update();
-    const actual=response.results||[],actualCount=actual.filter(x=>x.kind!=='REJECTED').reduce((sum,x)=>sum+x.member_ids.length,0);
+    const actual=response.results,actualCount=actual.filter(x=>x.kind!=='REJECTED').reduce((sum,x)=>sum+x.member_ids.length,0);
     const changedResult=actualCount!==accepted||actual.some((x,i)=>x.kind!==results[i]?.kind||x.set_no!==results[i]?.set_no);
     if(changedResult){
      // A committed response is authoritative; never resubmit it automatically.
@@ -904,14 +948,25 @@ function claimForm(c,byMember=false,selection=new Map()){
     }
    }catch(e){
     const message=String(e.message||e);
-    if(message.includes('STALE_PREVIEW')){await showReview(q,true);}
-    else if(message.includes('NO_VALID_GROUP')||message.includes('CAR_CLOSED')){await showFailure(message.includes('CAR_CLOSED')?'车次已截车，无法上车。':'排位已变化，本次没有可上车的组合。');}
-    else{errorBox.textContent='提交结果暂未确认。请重试确认或返回刷新排表。';submit.disabled=false;}
+    if(!uncertain&&message.includes('STALE_PREVIEW')){await showReview(q,true);}
+    else if(!uncertain&&(message.includes('NO_VALID_GROUP')||message.includes('CAR_CLOSED'))){await showFailure(message.includes('CAR_CLOSED')?'车次已截车，无法上车。':'排位已变化，本次没有可上车的组合。');}
+    else{
+     uncertain=true;
+     submit=button('核对本次上车',send,'primary');
+     renderDialog(...heading('上车结果待核对','尚未收到云端确认。核对将使用原请求与原组合，不会重复上车。请勿重新选择相同车位。'),resultRows(results),
+      el('div',{class:'claim-dialog-actions'},button('返回核对排表',async()=>{
+       // Explicitly abandon the unconfirmed request, never preserve it as a new selection.
+       uncertain=false;for(const r of rows)r.count=0;update();close();
+       try{await detail(c.id,byMember);tell('本次结果仍待核对，请先查看排表中的本人车位，不要重复上车。');}
+       catch{blocked=true;update();tell('本次结果仍待核对，排表暂未刷新，请先刷新查看。');}
+      },'quiet'),submit));
+    }
    }finally{busy=false;update();}
-  },'primary');
+  };
+  submit=button(failed.length?'确认可上车的组合':'确认上车',send,'primary');
   renderDialog(...heading(accepted?failed.length?'部分组合可上车':'确认上车组合':'上车失败',changed?'排表已变化，请重新检查并确认。':summary),changed?el('p',{class:'claim-dialog-desc'},summary):null,resultRows(results),results.some(x=>x.auto_locked)?el('div',{class:'status'},'含已锁车的开放空位：补位成功即锁定并自动生成卡款账单，请确认后提交。'):null,board,accepted?el('div',{class:'claim-total'},el('span',{},'本次可上车 '+accepted+' 张'),el('strong',{},cash(plan.price_cents))):null,errorBox,accepted?el('div',{class:'claim-dialog-actions'},button('返回修改',close,'quiet'),submit):button('返回调整',close,'primary'));
  };
- const confirm=button('预览上车',async()=>{if(!Object.values(counts()).some(n=>n>0))return;busy=true;update();dialog.showModal();try{await showReview(counts());}finally{busy=false;update();}},'primary claim-confirm');
+ const confirm=button('预览上车',async()=>{if(blocked||!Object.values(counts()).some(n=>n>0))return;busy=true;update();dialog.showModal();try{await showReview(counts());}finally{busy=false;update();}},'primary claim-confirm');
  update();
  return el('div',{class:'share-area claim-section'},el('h2',{},'选择车位'),
   hadSelection?el('p',{class:'status',role:'status'},adjusted.length?'套数减少，已调整 '+adjusted.join('、')+'。请重新核对数量和排位。':'已保留选择，预览上车时会重新核对排位。'):null,
