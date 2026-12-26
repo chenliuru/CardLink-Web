@@ -33,5 +33,6 @@ test('management dialog cancel and Escape return null; confirmation without reas
 });
 test('B2 uses app dialogs in all former browser prompt/confirm locations',()=>{
  assert.doesNotMatch(source,/window\.(?:prompt|confirm|alert)\(/);
- for(const title of ['确认减少套数','确认追加套数','确认取消认领','复制历史调价']) assert.ok(source.includes("askDialog({title:'"+title+"'"));
+ for(const title of ['确认减少套数','确认追加套数','复制历史调价']) assert.ok(source.includes("askDialog({title:'"+title+"'"));
+ assert.ok(source.includes("askDialog({title:c.is_owner?'确认取消车位':'确认退车'"));
 });

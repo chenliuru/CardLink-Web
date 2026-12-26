@@ -44,7 +44,7 @@ function mount({clock=false,exporting=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','profile.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','profile.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.dashboard=dashboard;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -136,9 +136,9 @@ test('D2.5 finder matches common terms, narrows by owner and chooses the exact c
  const {w,q,many,text,click,input,find,calls}=mount();t.after(()=>w.close());await w.draw();
  await click('[data-role=owner]');await find('锁车','锁车');assert.equal(many('.finder-item').length,1);await click('.finder-item');assert(q('.lock-area'));
  await find('减套','减少套数');await click('.finder-item');assert(q('.reduce-area').closest('details').open);
- await click('[data-role=member]');await find('到货','采购');input('#find-tool','海边');await click('.finder-item');
- assert.match(text(),/海边散步/);assert.match(text(),/采购进度/);
- await click('[data-role=owner]');await find('核款','核款工作台');assert(q('[data-role=owner][aria-pressed=true]'));
+ await click('[data-role=member]');await find('到货','下单');input('#find-tool','海边');await click('.finder-item');
+ assert.match(text(),/海边散步/);assert.match(text(),/下单与到货进度/);
+ await click('[data-role=owner]');await find('核款','收款管理');assert(q('[data-role=owner][aria-pressed=true]'));
  await click('[data-role=member]');await find('追加小卡','我的发货单');assert(q('[data-key=member][aria-current]'));
  await click('[data-role=owner]');await find('收款码','设置收款信息');assert(q('#payment-label'));
  assert(!calls.some(x=>/save|submit|review|create|append|pack/.test(x)));
@@ -167,10 +167,10 @@ test('D2.5 switch separates search, settings and main pages, retains account pre
  await click('.find-button');assert.doesNotMatch(q('.finder').textContent,/锁车|调价|核款工作台|合邮计费|创建车次|到货登记/);
  await click('.finder .icon-only');await click('[data-role=owner]');
  assert.equal(who(),'owner');assert(q('[data-role=member].role-dot'));assert(!q('.main-nav .has-unread'));
- assert(!q('.home-messages'));assert.match(all(),/设置收款信息/);assert.match(text(),/创建车次/);
+ assert(!q('.home-messages'));assert.match(all(),/设置收款信息/);assert.match(text(),/开车/);
  await click('.find-button');assert.doesNotMatch(q('.finder').textContent,/我的囤货|我的发货单|合并付款|我参与的/);
  await click('.finder .icon-only');await click('.car-card');assert(!q('.claim-section'));assert(q('[data-key=manage]'));
- await click('[data-area=bill]');assert.match(text(),/核款工作台/);assert(!q('#app [data-key=member]'));
+ await click('[data-area=bill]');assert.match(text(),/收款管理/);assert(!q('#app [data-key=member]'));
  await click('[data-role=member]');assert.match(text(),/我的账单/);assert(!q('#app [data-key=owner]'));
  await click('[data-area=ship]');assert(!q('#app [data-key=owner]'));assert.match(text(),/我的囤货/);
  await click('[data-role=owner]');assert.match(text(),/发货管理/);assert.doesNotMatch(text(),/我的囤货|我的发货单/);
@@ -196,13 +196,13 @@ test('D2.6 member tasks open payable bills and mutually exclusive deadlines, inc
  const now=Date.now();w.Date.now=()=>now;
  const cards=[0,3*86400000,-1,3*86400000+1,null].map((ms,i)=>({id:'item'+i,owner_uid:'own',owner_name:'车主',car_title:'车',car_id:'car0',set_no:1,member_name:'成员'+i,arrived_at:now-44444,storage_due_at:ms==null?null:new Date(now+ms).toISOString()}));
  augment(w,{'stock.list':()=>cards});
- await w.draw('member');await settle();
+ await w.dashboard('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','1','1']);
  await click('[data-todo=pay]');assert.equal(q('.order-tools [aria-current]').dataset.key,'OPEN');assert.equal(many('.order-row').length,2);
- await click('[data-area=car]');await click('[data-todo=soon]');
+ await click('[data-area=home]');await click('[data-todo=soon]');
  assert.equal(q('#stock-filter').value,'SOON');
  assert.deepEqual(many('.ship-stock input').map(n=>n.value),['item0','item1']);
- await click('[data-area=car]');await click('[data-todo=expired]');
+ await click('[data-area=home]');await click('[data-todo=expired]');
  assert.deepEqual(many('.ship-stock input').map(n=>n.value),['item2']);
  const filter=q('#stock-filter');filter.value='ALL';filter.dispatchEvent(new w.Event('change'));
  assert.equal(many('.ship-stock input').length,5);
@@ -223,18 +223,18 @@ test('D2.6 owner counts reviews per proof and parcels per action, filtering unch
    return parcels??=[['OPEN','PAID'],['OPEN','NO_PAYMENT'],['PACKED','PAID'],['CANCELLED','PAID'],['SHIPPED','PAID'],['OPEN','PENDING_REVIEW'],['QUOTE',null],['OPEN','UNPAID']].map(([state,bill_status],i)=>({...base,state,bill_status,id:'o'+i}));
   }
  });
- await w.draw('owner');await settle();
+ await w.dashboard('owner');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','2','2','1']);
  await click('[data-todo=review]');assert.equal(q('.order-tools [aria-current]').dataset.key,'PENDING_REVIEW');
  assert.equal(many('.order-row').length,2);assert.match(text(),/合并付款/);assert.match(text(),/bill5/);
  await click('[data-key=ALL]');assert.equal(many('.order-row').length,7);
- await click('[data-area=car]');await click('[data-todo=pack]');
+ await click('[data-area=home]');await click('[data-todo=pack]');
  assert.equal(q('#ship-filter').value,'待打包');assert.equal(many('.ship-parcel').length,2);
  assert.match(text(),/核对并打包/);assert.doesNotMatch(text(),/登记发货/);
- parcels=[parcels[2]];await click('[data-area=car]');await click('[data-todo=send]');
+ parcels=[parcels[2]];await click('[data-area=home]');await click('[data-todo=send]');
  assert.equal(q('#ship-filter').value,'已打包');assert.equal(many('.ship-parcel').length,1);assert.match(text(),/登记发货/);
  parcels=[];await click('.page-title .icon-only');assert.equal(q('#ship-filter').value,'已打包');assert.match(text(),/暂无符合/);
- await click('[data-area=car]');assert.equal(q('[data-todo=pack] strong').textContent,'0');
+ await click('[data-area=home]');assert.equal(q('[data-todo=pack] strong').textContent,'0');
  await click('[data-todo=pack]');assert.match(text(),/暂无符合/);
 });
 test('D2.6 own joined car stays in member mode through finder, detail, bills and arrivals even with identical nicknames',async t=>{
@@ -247,11 +247,11 @@ test('D2.6 own joined car stays in member mode through finder, detail, bills and
  });
  await w.draw('member');assert.equal(many('.car-card').length,3);assert.match(text(),/我创建并参与的/);
  await click(q('[data-car-id=car1]').closest('button'));assert(q('[data-role=member][aria-pressed=true]'));assert(!q('[data-key=manage]'));
- assert.equal(many('button').filter(b=>b.textContent==='取消认领').length,1);
+ assert.equal(many('button').filter(b=>b.textContent==='退车').length,1);
  await click('.table-switch button');assert(!q('[data-key=manage]'));
  await click(many('.detail-tools button')[1]);assert(q('[data-role=member][aria-pressed=true]'));await click('.panel>button');
  await click('.detail-tools button');assert.match(text(),/我的到货/);assert.equal(many('.d1-arrival-row').length,1);assert.match(q('.d1-arrival-row').textContent,/第1套 · 星/);
- assert(!q('.d1-progress-actions'));await find('到货','采购');input('#find-tool','冬季');await click('.finder-item');assert.match(text(),/我的到货/);
+ assert(!q('.d1-progress-actions'));await find('到货','下单');input('#find-tool','冬季');await click('.finder-item');assert.match(text(),/我的到货/);
  await click('[data-role=owner]');assert.equal(many('.car-card').length,1);await click('.car-card');assert(q('[data-key=manage]'));
  await click('.detail-tools button');assert.equal(many('.d1-arrival-row').length,2);assert(q('.d1-progress-actions'));
 });
@@ -259,9 +259,9 @@ test('D2.6 failed counts are not zeros, load independently and cannot overwrite 
  const {w,q,many,click}=mount();t.after(()=>w.close());
  let fail=true,resolve;
  augment(w,{'stock.list':()=>{if(fail)throw Error('offline');return new Promise(done=>resolve=done)}});
- await w.draw('member');await settle();
+ await w.dashboard('member');await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['2','—','—','1']);assert(!q('.home-tasks .quiet').hidden);
- fail=false;await click('[data-area=car]');await click('[data-role=owner]');resolve([]);await settle();
+ fail=false;await click('[data-area=home]');await click('[data-role=owner]');resolve([]);await settle();
  assert.deepEqual(many('.todo-item strong').map(n=>n.textContent),['1','2','1','0']);
 });
 test('D3.1 due alerts appear without reloading, do not resurface across roles or replace forms',async t=>{
@@ -269,7 +269,7 @@ test('D3.1 due alerts appear without reloading, do not resurface across roles or
  let records=[],delayed;
  augment(w,{'notifications.listRole':({view})=>view==='owner'?{rows:[],other_unread:true}:
   delayed?new Promise(done=>{delayed=done}):{rows:records,other_unread:false}});
- await w.draw('member');assert(!q('.home-messages'));
+ await w.dashboard('member');assert(!q('.home-messages'));
  records=[{kind:'STOCK_SOON',id:'n1',payload:{arrival_id:'a'},created_at:new Date().toISOString()}];
  await w.refreshScheduled();assert.match(q('.home-messages').textContent,/3 天内到期/);
  records=[];await w.refreshScheduled();assert(!q('.home-messages'));
@@ -369,7 +369,7 @@ test('D3.4 ordinary namesakes, automatic board reload, dirty quantities and role
    {id:'theirs',user_name:rev===1?'星星':'其他人',member_ids:['月'],set_no:1,status:'ACTIVE',is_mine:false}]}),
   'board.check':()=>release===null?new Promise(r=>{release=r}):{revision:rev,closed:false}
  });
- const buttons=()=>many('button').filter(b=>b.textContent==='取消认领');
+ const buttons=()=>many('button').filter(b=>b.textContent==='退车');
  await w.draw('member');await click('.car-card');assert.equal(buttons().length,1);
  assert.match(buttons()[0].parentNode.textContent,/mine/);assert.match(q('.seat-table').textContent,/星星（我）/);
  rev++;rule='no_return';await w.minute();await w.probe();
@@ -441,7 +441,7 @@ test('E1.0.1 progress choices follow car and person, search keeps the precise st
  assert.equal(q('#orders-status').value,'ACTIVE');assert.equal(many('.order-row').length,3);
  set('car','car1');set('person','p1');assert.deepEqual(labels(),['有效订单','囤货中','待发货','已完成']);
  await click('.ledger-bar .quiet');assert.equal(labels().length,7);
- await click('[data-role=member]');assert.equal(labels()[0],'有效认领');
+ await click('[data-role=member]');assert.equal(labels()[0],'有效车位');
  set('status','WAITING');assert.equal(many('.order-row').length,3);
 });
 test('E1.0.1 four billing tabs, conditional alerts, refresh and search of resolved records',async t=>{
@@ -525,7 +525,7 @@ test('E1.0.2 shipping charge summaries hide legacy IDs while details, search and
    events:[{type:'POSTAGE_ISSUED',data:{parcel_id:parcel},at:'2026-12-22T00:00:00Z'}]}));
  },'notifications.listRole':()=>({rows:[{kind:'BILL_OVERDUE',id:'n',payload:{bill_id:id,label:'合邮补邮 · ccdd5678 · aabb1234'},created_at:'2026-12-22T00:00:00Z'}]}),
  'parcel.list':async(p,next)=>{const data=await next();return [{...data[0],id:parcel},data[1]]}});
- await w.draw('member');assert.doesNotMatch(q('.message-open').textContent,/ccdd5678|aabb1234/);
+ await w.dashboard('member');assert.doesNotMatch(q('.message-open').textContent,/ccdd5678|aabb1234/);
  await click('[data-area=bill]');
  for(const role of ['member','owner']){
   if(role==='owner')await click('[data-role=owner]');
@@ -608,7 +608,7 @@ test('E1.1 member reminder opens own allocation details and leaves payment open'
  'notifications.read':()=>{read=true;return {ok:true}},
  'bills.list':async(p,next)=>[{...(await next())[0],kind:'EXTRA',title:'国际运费',original_cents:2000,
   events:[{type:'EXTRA_ISSUED',at:'2026-12-22T00:00:00Z',data:{orders:[{cards:['冬'],set:2,cost:300}],method:'card',basis:'total',price:5300,suggested:2100}}]}]});
- await w.draw('member');await click('.message-open');assert(read);assert.match(text(),/补款明细 · 按张/);
+ await w.dashboard('member');await click('.message-open');assert(read);assert.match(text(),/补款明细 · 按张/);
  assert.match(text(),/第2套 · 冬/);assert.match(text(),/车主调整为 ¥20.00/);assert.match(text(),/上传付款凭证/);
  assert(!q('.bulk-extra'));await click('[data-area=bill]');assert.match(q('.order-row > summary').textContent,/补款/);
 });
@@ -625,7 +625,7 @@ test('E1.2 owner follow-up selects visible unpaid bills, previews and reports sk
   return {count:1,people:1,total:100,skipped:1};
  }});
  const change=(sel,v)=>{q(sel).value=v;q(sel).dispatchEvent(new w.Event('change'));};
- await w.draw('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'2');
+ await w.dashboard('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'2');
  await click('[data-todo=collect]');assert.match(text(),/2 人 · 3 笔待收款/);
  assert.match(text(),/今日已提醒/);assert.doesNotMatch(text(),/deadbeef/);
  assert.equal(many('.follow-person-box').length,2);assert(many('.follow-person')[1].disabled);
@@ -656,16 +656,16 @@ test('E1.2 reminder deep links keep the open subset, support payment and handle 
   payload:{label:'车主乙',bill_ids:['bill0','bill1','bill2','bill3']}}]}),
   'notifications.read':p=>{assert.equal(p.view,'member');read++;return {ok:true}},
   'bills.list':async(p,next)=>(await next()).map(b=>({...b,status:done?'PAID':b.status}))});
- await w.draw('member');await click('.message-open');
+ await w.dashboard('member');await click('.message-open');
  assert.equal(read,1);assert.match(text(),/付款提醒/);assert.doesNotMatch(text(),/卡款1|卡款3/);
  assert.equal(many('.batch-bill-choice').length,2);assert.match(text(),/合并付款/);
- done=true;await w.draw('member');await click('.message-open');assert.match(text(),/无需按这条消息付款/);
+ done=true;await w.dashboard('member');await click('.message-open');assert.match(text(),/无需按这条消息付款/);
  assert(!q('.bill-card'));assert.equal(read,2);
 });
 test('E1.2 empty owner follow-up never offers an active send',async t=>{
  const {w,q,text,click}=mount();t.after(()=>w.close());
  augment(w,{'bills.list':()=>[],'follow.list':()=>[]});
- await w.draw('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'0');
+ await w.dashboard('owner');await settle();assert.equal(q('[data-todo=collect] strong').textContent,'0');
  await click('[data-todo=collect]');assert.match(text(),/没有需要跟进/);assert(q('.follow-send').hidden);
 });
 
@@ -807,7 +807,7 @@ test('E1.6.7 unjoined own car opens for purchase from home and finder without ow
  await click('.back-line .icon-only');assert(q('.claim-section'));
  await click('.detail-tools button');assert(!q('.d1-progress-actions'));
  await click('[data-role=owner]');await click('.car-card');assert(q('[data-key=manage]'));
- await click('[data-role=member]');await find('购买','认领自己的车次');await click('.finder-item');
+ await click('[data-role=member]');await find('购买','上自己的车');await click('.finder-item');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
  assert(!calls.includes('claims.confirm'));
 });
@@ -828,7 +828,7 @@ test('E1.6.8 own cars include unjoined and ended cars without mixing joined coun
  assert.equal(many('.car-card').length,2);
  await click('[data-key=created]');
  assert.deepEqual(many('.car-card-heading strong').map(x=>x.textContent),['冬季特典（2）','冬季特典（1）','冬季特典（3）','已取消测试']);
- assert.deepEqual(many('.claim-link').map(x=>x.textContent),['去认领','去认领','查看排表','查看排表']);
+ assert.deepEqual(many('.claim-link').map(x=>x.textContent),['去上车','去上车','查看排表','查看排表']);
  for(const [i,msg] of [[2,'已截车'],[3,'已取消']]){
   await click(many('.claim-link')[i]);assert(text().includes(msg));
   assert(!q('.claim-section'));assert(!q('[data-key=manage]'));
@@ -845,7 +845,7 @@ test('E1.6.8 member without own cars keeps normal groups',async t=>{
 
 test('E1.8.3 定价草稿往返独立、首切手动沿用单价、发布预览核对车规',async t=>{
  const {w,q,many,input,click,text}=mount();t.after(()=>w.close());
- await w.draw('owner');await click('[aria-label="创建车次"]');
+ await w.draw('owner');await click('[aria-label="开车"]');
  input('#title','测试');input('#artist','测试团');input('#total','100');input('#desc','测试说明');
  const change=mode=>{q('#mode').value=mode;q('#mode').dispatchEvent(new w.Event('change'));};
  await click(many('button').find(x=>x.textContent.includes('添加成员')));
@@ -875,7 +875,7 @@ function simulatePhotos(w){
 test('E1.8.3 选图乱序、旧图失败和等待新图时不允许误发布',async t=>{
  const {w,q,click,input}=mount();t.after(()=>w.close());
  const select=simulatePhotos(w);
- await w.draw('owner');await click('[aria-label="创建车次"]');
+ await w.draw('owner');await click('[aria-label="开车"]');
  input('#title','测试');input('#artist','测试团');input('#total','100');input('[id^=mname]','甲');
  const file=q('#face');
  for(const end of ['resolve','reject']){
@@ -929,4 +929,27 @@ test('E1.8.3 付款已提交与结果未知分开提示，重复刷新只读不�
   q('.panel button').click();await settle();assert.match(q('#notice').textContent,/稍后再刷新/);
   offline=false;await click('.panel button');assert(q('#bill-search'));assert.equal(writes,1);
  }
+});
+
+test('E1.9.0 dashboard and car list are separate, five fixed destinations and header messages',async t=>{
+ const {w,q,many,click,text,calls}=mount();t.after(()=>w.close());
+ const {data:cars}=await w.stub.rpc('cl_web_b2',{p_action:'list'});
+ const own=cars.find(c=>c.is_owner);own.formed_count=1;
+ await w.dashboard('owner');await settle();
+ assert.equal(q('h1').textContent,'工作台');
+ assert.deepEqual(many('.main-nav button').map(b=>b.textContent),['工作台','车次','订单','收款','发货']);
+ assert(q('.message-button'));assert(!q('.main-nav [data-area=mail]'));
+ assert.equal(q('.dashboard-shortcut strong').textContent,'1');
+ assert(q('.home-tasks'));assert(q('.dashboard-recent'));
+ await click('.dashboard-shortcut');assert.equal(q('[data-key=lock][aria-current]').dataset.key,'lock');
+ assert.equal(many('.car-card').length,1);assert(!q('.home-tasks'));assert(!q('.home-messages'));
+ await click('[data-area=home]');await click('[data-role=member]');await settle();
+ assert.equal(q('h1').textContent,'首页');
+ assert.deepEqual(many('.main-nav button').map(b=>b.textContent),['首页','车次','小卡','账单','发货']);
+ assert(!q('.dashboard-shortcut'));assert(q('.message-button.has-unread'));
+ await click('.message-button');assert.equal(q('h1').textContent,'车员消息');assert(q('.message-button[aria-current]'));
+ await click('[data-area=car]');assert(!q('.home-tasks'));assert(!q('.home-messages'));
+ assert.match(q('[data-key=joined]').textContent,/我参与的车次/);
+ assert.match(q('[data-key=created]').textContent,/我创建的车次/);
+ assert(!calls.some(x=>/claims.confirm|sets.lock|orders.cancel/.test(x)));
 });

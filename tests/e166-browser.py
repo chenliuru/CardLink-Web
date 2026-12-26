@@ -42,7 +42,7 @@ def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
 def nav(p,area):
     p.wait_for_function('!working')
-    hit(p,'.main-nav [data-area='+area+']')
+    hit(p,'[data-area='+area+']')
 def chk(p,t):assert t in p.locator('body').inner_text(),t
 def openrow(p):
     hit(p,'details.order-row:not([open]) summary')
@@ -50,23 +50,24 @@ def openrow(p):
 def own_car():
     page=render('owner',320)
     wait(page,'我创建的车次')
+    nav(page,'car')
     hit(page,'[data-role=member]')
-    wait(page,'去认领')
+    wait(page,'去上车')
     assert page.locator('[data-key=created][aria-current]').count()==1
     assert page.locator('.created-cars .car-card').count()==2
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     hit(page,'[data-key=joined]')
     wait(page,'还没有参与的车次')
     hit(page,'[data-key=created]')
-    page.locator('.car-card').filter(has_text='模拟自购验收').get_by_text('去认领').click()
-    wait(page,'选择认领数量')
+    page.locator('.car-card').filter(has_text='模拟自购验收').get_by_text('去上车').click()
+    wait(page,'选择车位')
     page.reload()
-    wait(page,'选择认领数量')
+    wait(page,'选择车位')
     assert not page.locator('[data-key=manage]').count()
     hit(page,'[aria-label="甲增加数量"]')
-    tap(page,'确认认领')
-    tap(page,'确认提交')
-    wait(page,'认领成功')
+    tap(page,'预览上车')
+    tap(page,'确认上车')
+    wait(page,'上车成功')
     nav(page,'car')
     hit(page,'[data-key=joined]')
     wait(page,'我创建并参与的')
@@ -75,7 +76,7 @@ def own_car():
     hit(page,'[data-key=created]')
     assert page.locator('.car-card').count()==2
     page.locator('.car-card').filter(has_text='另一趟模拟车次').click()
-    wait(page,'选择认领数量')
+    wait(page,'选择车位')
     assert not page.locator('[data-key=manage]').count()
     nav(page,'orders')
     wait(page,'1 张有效')
@@ -85,7 +86,7 @@ def own_car():
     hit(page,'[data-key=manage]')
     page.locator('.lock-set-choice').check()
     tap(page,'锁车并生成账单')
-    tap(page,'确认锁车并封存')
+    tap(page,'确认锁车且不再补位')
     wait(page,'自动生成 1 笔')
     hit(page,'.account summary')
     hit(page,'.profile-entry')
@@ -101,7 +102,7 @@ def own_car():
     tap(page,'提交待核款')
     wait(page,'待核款')
     hit(page,'[data-role=owner]')
-    wait(page,'核款工作台')
+    wait(page,'收款管理')
     openrow(page)
     tap(page,'核款通过')
     tap(page,'确认通过')
@@ -113,7 +114,7 @@ def own_car():
 
 def transfers():
     o,a,b=[render(*s) for s in [('owner',375),('source',390),('target',320)]]
-    wait(b,'我的小卡')
+    wait(b,'首页')
     hit(b,'.account summary')
     hit(b,'.profile-entry')
     for region in ['北京','新疆']:
@@ -121,7 +122,8 @@ def transfers():
         b.select_option('#profile-region',label=region)
         tap(b,'保存地址')
         wait(b,'地址已保存')
-    wait(a,"我的小卡")
+    wait(a,"首页")
+    nav(a,'car')
     for group in ['joined','owners']:
         hit(a,'[data-key='+group+']')
         hit(a,'.follow-owner .host-link')

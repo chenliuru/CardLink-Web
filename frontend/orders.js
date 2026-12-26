@@ -65,7 +65,7 @@ async function ordersPage(view=preferredRole(),options={}){
  }
  const car=dropdown('car','筛选车次',[['','全部车次'],...cars]);
  const person=dropdown('person','筛选'+peer,[['','全部'+peer],...people]);
- const choices=[['ACTIVE',owner?'有效订单':'有效认领'],['WAITING','未到货'],['STOCK','囤货中'],
+ const choices=[['ACTIVE',owner?'有效订单':'有效车位'],['WAITING','未到货'],['STOCK','囤货中'],
   ['DISPATCH','待发货'],['SENT','待收货'],['DONE','已完成'],['HISTORY','取消与变动']];
  const inScope=o=>(!car.value||o.car_id===car.value)&&(!person.value||o.person_ref===person.value);
  const status=dropdown('status','筛选小卡进度',choices);
@@ -112,7 +112,7 @@ async function ordersPage(view=preferredRole(),options={}){
    metric('已核款',cash(t.paid)),metric(owner?'待收及待核':'待付及待核',cash(t.billed-t.paid)));
   summary.hidden=!found.length||!t.active;
   groups.replaceChildren();
-  if(!map.size)groups.append(el('p',{class:'empty'},rows.length?'没有符合条件的记录。':owner?'还没有车员认领小卡。':'还没有认领记录。'));
+  if(!map.size)groups.append(el('p',{class:'empty'},rows.length?'没有符合条件的记录。':owner?'还没有车员上车。':'还没有上车记录。'));
   for(const [id,items] of map){
    const first=items[0].order,totals=orderTotals(items);
    const title=group==='car'?first.title:labels.get(id);
@@ -136,7 +136,7 @@ async function ordersPage(view=preferredRole(),options={}){
  draw();
 }
 function orderEntry(o,cards,title,view,refresh,focus){
- const all=o.cards,active=o.status==='ACTIVE',lines=el('div',{class:'ledger-lines'});
+ const owner=view==='owner',all=o.cards,active=o.status==='ACTIVE',lines=el('div',{class:'ledger-lines'});
  const actions=el('div',{class:'ledger-actions'},button('查看排表',()=>detail(o.car_id,false,'board','manage',null,o.title),'quiet'));
  const bills=new Set(),parcels=new Set();
  for(const c of all){
@@ -151,20 +151,20 @@ function orderEntry(o,cards,title,view,refresh,focus){
  }
  for(const id of bills)actions.append(button('卡款账单'+(bills.size>1?' · '+all.filter(c=>c.bill_id===id).map(c=>c.name).join('、'):''),()=>messageBillPage({kind:'CARD',payload:{bill_id:id}},view),'quiet'));
  for(const id of parcels)actions.append(button('发货单 · '+all.filter(c=>c.parcel_id===id).map(c=>c.name).join('、'),()=>messageParcelPage(id,[view]),'quiet'));
- if(active&&o.locked_at)actions.append(button('采购进度',()=>fulfillmentPage(o.car_id),'quiet'));
+ if(active&&o.locked_at)actions.append(button('下单与到货进度',()=>fulfillmentPage(o.car_id),'quiet'));
  if(view==='member'&&all.some(c=>c.stage==='STOCK'))actions.append(button('查看囤货',()=>shippingPage('stock','ALL',all.find(c=>c.stage==='STOCK').arrival_id),'quiet'));
  if(view==='member'&&typeof transferEligible==='function'&&transferEligible(o))actions.append(button('发起转位',()=>transferStart(o),'quiet'));
- if(o.can_cancel)actions.append(button('取消认领',async()=>{
-  const reason=await askDialog({title:'取消整笔认领？',message:'将取消这笔认领的全部 '+all.length+' 张小卡。已付款记录会保留，系统不会自动退款。',
+ if(o.can_cancel)actions.append(button(owner?'取消车位':'退车',async()=>{
+  const reason=await askDialog({title:owner?'取消整笔车位？':'确认整笔退车？',message:'将取消这笔上车记录的全部 '+all.length+' 张小卡。已付款记录会保留，系统不会自动退款。',
    summary:el('div',{},o.title+' · 第'+o.set_no+'套 · '+o.person+' · '+all.map(c=>c.name).join('、')),
-   reasonLabel:'取消原因',confirmLabel:'确认取消',danger:true});
+   reasonLabel:owner?'取消原因':'退车原因',confirmLabel:owner?'确认取消车位':'确认退车',danger:true});
   if(!reason)return;
   await b2Rpc('orders.cancel',{view,carId:o.car_id,claimId:o.id,revision:o.revision,reason,commandId:crypto.randomUUID()});
-  try{await refresh();tell('认领已取消，可在「取消与变动」查看。');}catch{tell('已取消，请刷新订单。');}
+  try{await refresh();tell('车位已取消，可在「取消与变动」查看。');}catch{tell('已取消，请刷新订单。');}
  },'quiet'));
  const reason={CUTOFF:'截车时未成车',SET_REDUCED:'车主减套',TRANSFER:'转位审核通过'}[o.cancel_reason]||o.cancel_reason;
  const content=el('div',{class:'ledger-detail'},el('small',{},'订单号 '+o.id+' · '+formatTime(o.created_at)),
-  cards.length!==all.length?el('p',{},'筛选命中 '+cards.length+' 张，以下为整笔认领。'):null,lines,
+  cards.length!==all.length?el('p',{},'筛选命中 '+cards.length+' 张，以下为整笔上车记录。'):null,lines,
   !active&&reason?el('p',{},'变动原因 · '+reason):null,actions);
  const stages=[...new Set(cards.map(c=>stageFor(o,c)))];
  const amount=cards.reduce((n,c)=>n+Number(c.cents),0);

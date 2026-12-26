@@ -1,6 +1,8 @@
 'use strict';
 // Page changes preserve the active section. Dialogs, including the finder, don't replace the current page.
 const glyphs={
+ home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3z',
+ bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-9 12a3 3 0 0 0 6 0',
  pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
  pencil:'m15 5 4 4M4 16 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L8 20l-5 1z',
  orders:'M6 5H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M8 3h8v4H8zM8 12h8M8 16h5',
@@ -79,7 +81,7 @@ async function switchRole(view){
   return;
  }
  if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
- const area=document.querySelector('.main-nav [aria-current]')?.dataset.area;
+ const area=document.querySelector('.message-button[aria-current],.main-nav [aria-current]')?.dataset.area;
  if(area==='mail')return inboxPage(view);
  if(area==='bill'||area==='ship'||area==='orders'){
   const feed=await unreadMessages(view).catch(()=>null);
@@ -89,6 +91,7 @@ async function switchRole(view){
   if(feed)showFeedState(feed);
   return;
  }
+ if(area==='home')return dashboard(view);
  await home(view);
 }
 document.addEventListener('input',event=>{
@@ -96,7 +99,7 @@ document.addEventListener('input',event=>{
 });
 function setUnread(flag){
  unreadFlag=flag;
- const item=document.querySelector('.main-nav [data-area="mail"]');
+ const item=document.querySelector('.message-button');
  if(item){item.classList.toggle('has-unread',flag);item.setAttribute('aria-label',flag?'消息，有未读':'消息');}
 }
 function clearNav(){
@@ -106,6 +109,7 @@ function clearNav(){
  if(account){document.querySelector('header').append(logout);account.remove();}
  document.querySelector('.finder')?.remove();
  document.querySelector('.find-button')?.remove();
+ document.querySelector('.message-button')?.remove();
  document.body.classList.remove('has-nav');
  navUser=null;memberCar=null;carSection='';unreadFlag=false;activeRole=null;otherUnread=false;
 }
@@ -124,19 +128,20 @@ function setMainArea(area,view=preferredRole()){
    b.title=(view===id?'当前身份为':'切换到')+roleName(id);return b;
   }));
   const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
-  for(const [id,label,open] of [['car',owner?'车次管理':'我的车次',home],['orders',owner?'订单管理':'我的小卡',()=>ordersPage(view)],['bill',owner?'核款':'我的账单',()=>billsPage(view)],['ship',owner?'发货管理':'囤货与发货',()=>shippingPage(owner?'owner':'stock')],['mail','消息',inboxPage]]){
+  for(const [id,label,open] of [['home',owner?'工作台':'首页',()=>dashboard(view)],['car','车次',()=>home(view)],['orders',owner?'订单':'小卡',()=>ordersPage(view)],['bill',owner?'收款':'账单',()=>billsPage(view)],['ship','发货',()=>shippingPage(owner?'owner':'stock')]]){
    const n=toolButton(id,label,open);n.dataset.area=id;nav.append(n);
   }
+  const messages=toolButton('bell','消息',()=>inboxPage(view),'message-button icon-only');messages.dataset.area='mail';
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
    el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
    el('div',{class:'account-menu'},el('strong',{},me.nickname),
-    button(['个人中心',el('small',{},owner?'开团记录':'地址管理'),icon('go')],()=>profilePage(),'quiet profile-entry'),
+    button(['个人中心',el('small',{},owner?'开车记录':'地址管理'),icon('go')],()=>profilePage(),'quiet profile-entry'),
     owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
-  bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button'),account);
+  bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button icon-only'),messages,account);
   document.body.classList.add('has-nav');
  }
- if(area)for(const b of bar.querySelectorAll('.main-nav button'))b.dataset.area===area?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+ if(area)for(const b of bar.querySelectorAll('.main-nav button,.message-button'))b.dataset.area===area?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
  showFeedState({rows:unreadFlag?[true]:[],other_unread:otherUnread});
 }
 document.addEventListener('click',e=>{
@@ -164,13 +169,13 @@ function openFinder(){
   el('div',{class:'search-field'},icon('find'),search)),list);
  let cars=null,loading=false,previousQuery='';
  const options=[
-  [owner?'车主管理':'小卡',owner?'个人中心 · 开团记录':'个人中心 · 地址管理',owner?'昵称 开团历史':'昵称 地址簿 默认地址 常用地址',()=>profilePage()],
-  ...(owner?[]:[['车次','认领自己的车次','购买 我创建的 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
+  [owner?'车主管理':'小卡',owner?'个人中心 · 开车记录':'个人中心 · 地址管理',owner?'昵称 开团历史':'昵称 地址簿 默认地址 常用地址',()=>profilePage()],
+  ...(owner?[]:[['车次','上自己的车','购买 认领 自己的车次 我创建的 自己开的车 自己创建的车次 自购 跟自己的车',null,'self']]),
   ['车次','搜索车次',owner?'我创建的 车次名称':'我的车主 我参与的 车次名称',null,'board'],
-  ['车次',owner?'排表与认领管理':'排表与认领',owner?'管理 取消认领 分享 邀请':'跟车 上车 抢卡 取消认领 拼车 分享 邀请',null,'board'],
+  ['车次',owner?'排表与车位管理':'排表与上车',owner?'管理 认领 取消认领 取消车位 分享 邀请':'跟车 上车 抢卡 认领 退车 取消认领 拼车 分享 邀请',null,'board'],
   ['车次','车次信息与单价','卡面 成员 价格 规则 截车 说明'+(owner?'':' 车主收款信息 收款码 收款方式 微信 支付宝'),null,'info'],
-  ['车次',owner?'采购进度与到货登记':'采购进度与我的到货',owner?'采购 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 下单截图 物流 运输 到货 查看进度',null,'arrival'],
-  ['车次','待办事项','首页 工作台',()=>home(activeRole)],
+  ['车次',owner?'下单与到货进度':'下单与我的到货',owner?'采购 采购进度 下单截图 物流 运输 部分到货 全部到货 撤回 仓库 查看进度':'采购 采购进度 下单截图 物流 运输 到货 查看进度',null,'arrival'],
+  ['车次','待办事项','首页 工作台',()=>dashboard(activeRole)],
   ['车主管理','转位审核','待办 接位 审批 驳回 转位记录',()=>transferPage('owner')],
   ['小卡','我的转位','接位 邀请 撤回 转位记录',()=>transferPage('member')],
   ['车主管理','订单管理','车员 认领明细 订单号 取消认领 已到货 待收款',()=>ordersPage('owner')],
@@ -186,14 +191,14 @@ function openFinder(){
   ['囤货与发货','已完成的发货单','已收货 签收记录',()=>shippingPage('member','已完成')],
   ['囤货与发货','我的发货单','追加小卡 移除小卡 加卡 减卡 修改地址 收件信息 取消发货 补邮 物流 快递单号 付款凭证',()=>shippingPage('member')],
   ['消息','未读消息','提醒 通知 全部已读',inboxPage],
-  ['车主管理','创建车次','发车 开车 建车 新建',()=>createForm()],
+  ['车主管理','开车','创建车次 发车 开车 建车 新建',()=>createForm()],
   ['车主管理','分批锁车','生成账单 封存 锁车与套数管理',null,'manage'],
   ['车主管理','追加套数','增套 加套 扩车',null,'expand'],
   ['车主管理','减少套数','减套 取消车次',null,'reduce'],
   ['车主管理','复制车次与调价','复用车次配置 复制调价',null,'copy'],
   ['车主管理','批量催款','未付款跟进 待收款 逾期提醒 催补款 催补邮',()=>followPage()],
   ['车主管理','批量补款','车次补款 国际运费 按张 按人 分摊 差额',()=>bulkExtraPage()],
-  ['车主管理','核款工作台','车主核款 通过 驳回 收款 人工确认 补款 延期 车主账单 付款凭证',()=>billsPage('owner')],
+  ['车主管理','收款管理','核款工作台 车主核款 通过 驳回 收款 人工确认 补款 延期 车主账单 付款凭证',()=>billsPage('owner')],
   ['车主管理','待核款','待办 付款凭证',()=>billsPage('owner',null,'PENDING_REVIEW')],
   ['车主管理','待打包','待办 包裹',()=>shippingPage('owner','待打包')],
   ['车主管理','待发货','待办 已打包 包裹',()=>shippingPage('owner','已打包')],

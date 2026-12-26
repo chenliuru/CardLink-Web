@@ -25,7 +25,7 @@ test('B2 web UI uses server planning and a single quantity-confirmation entry', 
   for (const token of [
     "db.rpc('cl_web_b2'", "b2Rpc('claims.preview'", "b2Rpc('claims.confirm'",
     "b2Rpc('orders.cancel'", "billRpc('sets.lock'", "b2Rpc('sets.reduce'", '实时排表', '分批锁车', '减少套数',
-    "class:'claim-stepper'", '确认认领', '当前排表'
+    "class:'claim-stepper'", '预览上车', '当前排表'
   ]) assert.ok(app.includes(token), `missing UI token: ${token}`);
   assert.match(app, /const claimBox=c\.is_owner\?null:claimForm\(c,byMember,selection\);/);
   assert.doesNotMatch(app.slice(app.indexOf('function claimForm(')), /button\('预览排位'/);
@@ -60,49 +60,49 @@ const failed={kind:'REJECTED',member_ids:['1','2']};
 
 test('quantity defaults to zero, +/- updates totals, and confirmation computes placement once',async()=>{
   const h=harness({plans:[plan(1,[good],1,3000)]});
-  const confirm=h.button('确认认领'),plus=h.byAria('1增加数量'),minus=h.byAria('1减少数量');
+  const confirm=h.button('预览上车'),plus=h.byAria('1增加数量'),minus=h.byAria('1减少数量');
   assert.equal(confirm.disabled,true);assert.equal(minus.disabled,true);
-  assert.equal(h.byAria('1认领数量').textContent,'0');
+  assert.equal(h.byAria('1上车数量').textContent,'0');
   plus.onClick();plus.onClick();minus.onClick();
-  assert.equal(h.byAria('1认领数量').textContent,'1');assert.equal(confirm.disabled,false);
+  assert.equal(h.byAria('1上车数量').textContent,'1');assert.equal(confirm.disabled,false);
   assert.match(h.text(h.form),/¥30.00/);
   await confirm.onClick();
   assert.equal(h.dialog.open,true);assert.equal(h.calls.length,1);assert.equal(h.calls[0].action,'claims.preview');
-  assert.ok(h.button('确认提交'));assert.match(h.text(h.dialog),/可认领 1 张/);assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);
-  await h.button('确认提交').onClick();
+  assert.ok(h.button('确认上车'));assert.match(h.text(h.dialog),/可上车 1 张/);assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);
+  await h.button('确认上车').onClick();
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm']);
   assert.equal(h.calls[1].p.commandId,h.calls[0].p.commandId);
   assert.equal(h.calls[1].p.revision,1);assert.equal(h.dialog.open,false);
-  assert.equal(h.refreshed.length,1);assert.match(h.notices.at(-1),/认领成功/);
+  assert.equal(h.refreshed.length,1);assert.match(h.notices.at(-1),/上车成功/);
 });
 
 test('fully rejected claim shows the latest live board and cannot submit',async()=>{
   const latest={id:'test',sets:[{no:1,state:'open'}],members:[{name:'1',price_cents:3000},{name:'2',price_cents:2500}],claims:[{set_no:1,user_name:'小林',status:'ACTIVE',member_ids:['1']}]};
   const h=harness({plans:[plan(2,[failed],0,0)],latest});
-  h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('确认认领').onClick();
-  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/认领失败/);assert.match(h.text(h.dialog),/当前排表/);assert.match(h.text(h.dialog),/小林/);assert.match(h.text(h.dialog),/空位/);
-  assert.equal(h.button('确认提交'),undefined);assert.equal(h.button('确认可认领的组合'),undefined);
+  h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('预览上车').onClick();
+  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/上车失败/);assert.match(h.text(h.dialog),/当前排表/);assert.match(h.text(h.dialog),/小林/);assert.match(h.text(h.dialog),/空位/);
+  assert.equal(h.button('确认上车'),undefined);assert.equal(h.button('确认可上车的组合'),undefined);
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','detail']);
   await h.button('返回调整').onClick();
-  assert.equal(h.dialog.open,false);assert.equal(h.byAria('1认领数量').textContent,'1');
+  assert.equal(h.dialog.open,false);assert.equal(h.byAria('1上车数量').textContent,'1');
 });
 
 test('partially successful groups require explicit approval and show rejected group and actual board',async()=>{
   const partial=[good,failed],h=harness({plans:[plan(3,partial,1,3000)],confirmReplies:[{results:partial}]});
-  h.byAria('1增加数量').onClick();h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('确认认领').onClick();
-  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/部分可认领/);assert.match(h.text(h.dialog),/未排入/);assert.match(h.text(h.dialog),/当前排表/);
-  assert.equal(h.button('确认提交'),undefined);assert.equal(h.calls.filter(x=>x.action==='claims.confirm').length,0);
-  await h.button('确认可认领的组合').onClick();
+  h.byAria('1增加数量').onClick();h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();await h.button('预览上车').onClick();
+  assert.doesNotMatch(h.text(h.dialog),/\b(?:null|undefined)\b/);assert.match(h.text(h.dialog),/部分组合可上车/);assert.match(h.text(h.dialog),/未排入/);assert.match(h.text(h.dialog),/当前排表/);
+  assert.equal(h.button('确认上车'),undefined);assert.equal(h.calls.filter(x=>x.action==='claims.confirm').length,0);
+  await h.button('确认可上车的组合').onClick();
   const request=h.calls.find(x=>x.action==='claims.confirm');assert.equal(request.p.digest,'d3');assert.equal(request.p.quantities['1'],2);assert.equal(h.refreshed.length,1);
 });
 
 test('stale confirmation displays changed placement and never silently submits it',async()=>{
   const squeeze={kind:'SQUEEZE',set_no:2,member_ids:['1'],victim:{user_name:'小林',member_ids:['1']}};
   const h=harness({plans:[plan(1,[good],1,3000),plan(2,[squeeze],1,3000)],confirmReplies:[new Error('STALE_PREVIEW'),{results:[squeeze]}]});
-  h.byAria('1增加数量').onClick();await h.button('确认认领').onClick();await h.button('确认提交').onClick();
+  h.byAria('1增加数量').onClick();await h.button('预览上车').onClick();await h.button('确认上车').onClick();
   assert.match(h.text(h.dialog),/排表已变化/);assert.match(h.text(h.dialog),/小林/);assert.match(h.text(h.dialog),/当前排表/);
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm','claims.preview','detail']);
-  await h.button('确认提交').onClick();
+  await h.button('确认上车').onClick();
   assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm','claims.preview','detail','claims.confirm']);
   assert.equal(h.calls[4].p.revision,2);assert.equal(h.calls[4].p.commandId,'2');
 });
@@ -128,7 +128,7 @@ test('list renders picture placeholder and loads permission-checked detail for b
   assert.ok(app.includes("class:'car-thumb','data-car-id':c.id"));
   assert.ok(app.includes("b2Rpc('detail',{id:holder.dataset.carId})"));
   assert.ok(app.includes("holder.replaceChildren(img)"));
-  assert.ok(app.includes("groups.mine.map(groupCard)"));
+  assert.ok(app.includes("ownerCars.length?switchSections"));
   assert.ok(app.includes("groups.participated.forEach("));
   assert.ok(app.includes("participatedOwners.values()"));
   assert.ok(app.includes("owner.cars.map(groupCard)"));
@@ -138,7 +138,7 @@ test('list renders picture placeholder and loads permission-checked detail for b
 test('each member quantity is capped at the published number of sets',()=>{
   const h=harness({plans:[]});const plus=h.byAria('1增加数量');
   plus.onClick();plus.onClick();plus.onClick();
-  assert.equal(h.byAria('1认领数量').textContent,'2');
+  assert.equal(h.byAria('1上车数量').textContent,'2');
   assert.equal(plus.disabled,true);
   assert.equal(h.byAria('2增加数量').disabled,false);
   h.byAria('1减少数量').onClick();
