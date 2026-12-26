@@ -159,6 +159,17 @@ test('D2.5 bill rows, due grouping, filter and search, parcel selection and unre
  await click('[data-area=mail]');await click('.message-open');assert(!q('.has-unread'));assert.match(text(),/SF1234/);assert.equal(many('.ship-parcel').length,1);
  await click('[data-area=mail]');assert(!q('.home-messages'));assert(q('.inbox-empty'));
 });
+test('E1.8.4 账单合并选择在搜索筛选后保留，并继续限制同一车主',async t=>{
+ const {w,q,many,click,input}=mount();t.after(()=>w.close());await w.draw();
+ await click('[data-area=bill]');
+ const choices=many('.batch-bill-choice');assert.equal(choices.length,2);
+ await click(choices[0]);await click(choices[1]);
+ const mergeButton=()=>many('button').find(b=>b.textContent.includes('合并付款'));
+ assert.equal(many('.batch-bill-choice:checked').length,2);assert.match(mergeButton().textContent,/已选 2 笔/);
+ input('#bill-search','卡款0');assert.equal(many('.batch-bill-choice').length,1);
+ input('#bill-search','');assert.equal(many('.batch-bill-choice:checked').length,2);
+ assert.match(mergeButton().textContent,/已选 2 笔/);
+});
 test('D2.5 switch separates search, settings and main pages, retains account preference, and honors deep links',async t=>{
  const {w,q,text,click}=mount();t.after(()=>w.close());await w.draw();
  const who=()=>q('.role-choice[aria-pressed=true]').dataset.role;
