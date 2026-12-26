@@ -103,8 +103,9 @@ function privacyButton(){
 function login(){
  clearNav();setPageMode('auth');
  me=null;activeSessionUser=null;logout.hidden=true;const email=el('input',{id:'email',type:'email',autocomplete:'email',placeholder:'name@example.com',maxlength:150}),otp=el('input',{id:'otp',type:'text',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,placeholder:'6 位验证码'}),consent=el('input',{type:'checkbox',id:'consent'});
- const send=button('获取验证码',async()=>{await flow.send(email.value,consent.checked);updateSend();tell('验证码已提交发送，请检查收件箱及垃圾邮件。');});
- const updateSend=()=>{const sec=flow.remaining();send.disabled=sec>0;send.textContent=sec?sec+' 秒后重发':'获取验证码';};
+ let sending=false;
+ const send=button('获取验证码',async()=>{sending=true;updateSend();try{await flow.send(email.value,consent.checked);tell('验证码已提交发送，请检查收件箱及垃圾邮件。');}finally{sending=false;updateSend();}});
+ const updateSend=()=>{const sec=flow.remaining();send.disabled=sending||sec>0;send.textContent=sending?'正在发送…':sec?sec+' 秒后重发':'获取验证码';};
  const form=el('form',{onSubmit:event=>{event.preventDefault();run(async()=>{await flow.verify(email.value,otp.value,consent.checked);otp.value='';await start();});}},...field('邮箱',email),el('label',{for:'otp'},'验证码'),el('div',{class:'row'},otp,send),el('label',{class:'consent',for:'consent'},consent,'同意使用邮箱由腾讯云 CloudBase 完成登录验证。邮箱不向其他车员公开。'),el('button',{type:'submit',class:'primary'},'登录 / 注册'));
  panel(el('img',{class:'login-logo',src:'cardlink.png',alt:'',width:84,height:84}),
   el('h1',{},'欢迎使用 CardLink'),el('p',{},'小卡拼车助手 · 使用邮箱验证码登录'),privacyButton(),form,
@@ -128,7 +129,7 @@ async function start(){
  await dashboard();
 }
 logout.addEventListener('click',()=>run(leaveDraft(async()=>{const res=await auth.signOut();if(res?.error)throw Error('退出失败，请重试');flow.clear();sessionManager.forget();me=null;login();})));
-(async()=>{try{const cfg=window.CARDLINK_CONFIG;if(!cfg?.enabled||!cfg.publishableKey)throw Error('尚未配置内测云环境');if(!window.cloudbase)throw Error('无法加载云端登录组件');const app=window.cloudbase.init({env:cfg.env,region:cfg.region,accessKey:cfg.publishableKey,persistence:'local',auth:{persistSession:true,autoRefreshToken:true}});auth=typeof app.auth==='function'&&typeof app.auth.signInWithOtp!=='function'?app.auth():app.auth;db=app.rdb();flow=CardLinkAuthFlow.createFlow(auth);let storage;try{storage=window.localStorage;}catch{}sessionManager=CardLinkAuthFlow.createSessionManager(auth,{storage,storageKey:'cardlink:had-session:'+cfg.env});await start();}catch(err){panel(el('h1',{},'暂时无法连接'),el('p',{},err.message),button('重新连接',()=>location.reload(),'primary'));}})();
+(async()=>{try{const cfg=window.CARDLINK_CONFIG;if(!cfg?.enabled||!cfg.publishableKey)throw Error('尚未配置内测云环境');if(!window.cloudbase)throw Error('无法加载云端登录组件');const app=window.cloudbase.init({env:cfg.env,region:cfg.region,accessKey:cfg.publishableKey,persistence:'local',auth:{persistSession:true,autoRefreshToken:true}});auth=typeof app.auth==='function'&&typeof app.auth.signInWithOtp!=='function'?app.auth():app.auth;db=app.rdb();let cooldownStorage;try{cooldownStorage=window.sessionStorage;}catch{}flow=CardLinkAuthFlow.createFlow(auth,Date.now,{storage:cooldownStorage,storageKey:'cardlink:otp-cooldown:'+cfg.env});let storage;try{storage=window.localStorage;}catch{}sessionManager=CardLinkAuthFlow.createSessionManager(auth,{storage,storageKey:'cardlink:had-session:'+cfg.env});await start();}catch(err){panel(el('h1',{},'暂时无法连接'),el('p',{},err.message),button('重新连接',()=>location.reload(),'primary'));}})();
 
 // WeChat and mobile browsers may suspend timers while in the background.
 // Keep authentication independent of business traffic. A quiet tab never polls the inbox.
