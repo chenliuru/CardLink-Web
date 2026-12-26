@@ -44,7 +44,7 @@ test('E1.6.6 transfer labels and mixed batch review stay scoped to the owner',as
  w.billCard=b=>'bill '+b.id;
  w.batchCard=b=>'batch '+b.id;
  w.setMainArea=()=>{};
- w.messageDetail=(...args)=>d.body.replaceChildren(args.at(-1));
+ w.messageDetail=(title,allLabel,showAll,refresh,content)=>d.body.replaceChildren(content);
  const open=view=>w.openBills({kind:'TRANSFER_BILLS',payload:{transfer_id:'t'}},view);
  await open('owner');
  assert.match(d.body.textContent,/整笔合并付款.*batch mixed/);

@@ -14,18 +14,12 @@ function profileHero(owner,edit,nickname=me.nickname,subtitle=''){
  return el('div',{class:'profile-hero'},
   el('div',{class:'profile-identity'},
    el('span',{class:'profile-monogram','aria-hidden':'true'},Array.from(nickname)[0]),
-   el('div',{},name,edit?button(['编辑昵称',icon('pencil')],edit,'profile-edit'):el('div',{class:'host-caption'},subtitle))),
-  el('div',{class:'profile-art','aria-hidden':'true'},el('i'),el('i'),el('b',{},'✦')));
+   el('div',{},name,edit?button(['编辑昵称',icon('pencil')],edit,'profile-edit'):el('div',{class:'host-caption'},subtitle))));
 }
 function profileLinks(owner){
- const link=(symbol,label,fn)=>button([icon(symbol),el('span',{},label)],fn,'profile-shortcut');
- return el('nav',{class:'profile-shortcuts','aria-label':'个人常用功能'},owner?[
-  link('orders','订单管理',()=>ordersPage('owner')),link('bill','收款设置',paymentSettingsPage),
-  link('box','合邮计费',setShipRules),link('ship','发货管理',()=>shippingPage('owner'))
- ]:[
-  link('car','我的车次',()=>home('member')),link('bill','我的账单',()=>billsPage('member')),
-  link('box','我的囤货',()=>shippingPage('stock')),link('ship','发货单',()=>shippingPage('member'))
- ]);
+ if(!owner)return null;
+ return el('nav',{class:'profile-settings','aria-label':'车主设置'},
+  workflowLink('wallet','收款设置',paymentSettingsPage),workflowLink('ship','合邮计费',setShipRules));
 }
 function hostPaymentEntry(car,dialog){
  const account=me;
@@ -180,8 +174,6 @@ async function profilePage(refresh=false){
   if(!current()||result.uid!==account.uid)return;
   account.nickname=result.nickname;
   document.querySelector('.account summary').title=result.nickname;
-  document.querySelector('.account .nickname').textContent=result.nickname;
-  document.querySelector('.account .avatar').textContent=Array.from(result.nickname)[0];
   document.querySelector('.account-menu strong').textContent=result.nickname;
   root.querySelector('.profile-hero')?.replaceWith(profileHero(owner,edit));
   tell('昵称已更新');

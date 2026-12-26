@@ -2,6 +2,13 @@
 // Page changes preserve the active section. Dialogs, including the finder, don't replace the current page.
 const glyphs={
  home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3z',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ user:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-7-3a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 19c1-5 13-5 14 0',
+ cards:'M5 6h11a2 2 0 0 1 2 2v12H3V8a2 2 0 0 1 2-2Zm3-3 11-1 3 15-3 1M7 15l3-4 5 6H6z',
+ wallet:'M20 8V5H4v14h16v-4M16 8h6v7h-6a3.5 3.5 0 0 1 0-7Z',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v6l-3 3',
+ transfer:'M4 7h15l-4-4m5 4-4 4M20 17H5l4-4m-5 4 4 4',
+ truck:'M2 4h13v14H2zM15 9h4l3 4v5h-7M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm12 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
  bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-9 12a3 3 0 0 0 6 0',
  pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
  pencil:'m15 5 4 4M4 16 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L8 20l-5 1z',
@@ -37,6 +44,17 @@ function sectionTabs(choices,current,select,label){
  }
  return tabs;
 }
+function filterTabs(control,choices,label,select){
+ const tabs=sectionTabs(choices,control.value,key=>select(key),label);
+ tabs.classList.add('workflow-tabs');
+ return tabs;
+}
+function syncFilterTabs(tabs,current){
+ for(const b of tabs.children)b.dataset.key===current?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+}
+function workflowLink(glyph,label,open,description=null){
+ return button([icon(glyph),el('span',{},el('strong',{},label),description?el('small',{},description):null),icon('go')],open,'workflow-link');
+}
 function switchSections(choices,active,label,after){
  const wrap=el('div',{class:'switch-sections'}),body=el('div',{class:'section-body'});
  const tabs=sectionTabs(choices,active,id=>{
@@ -46,7 +64,7 @@ function switchSections(choices,active,label,after){
  function display(id){body.replaceChildren(choices.find(x=>x[0]===id)[3]);}
  display(active);wrap.append(tabs,body);return wrap;
 }
-let memberCar=null,carSection='',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
+let memberCar=null,carSection='',ownerCarFilter='all',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
 const roleName=view=>view==='owner'?'车主':'车员';
 function roleKey(){return 'cardlink:view:'+String(window.CARDLINK_CONFIG?.env||'preview')+':'+me.uid;}
 function preferredRole(groups){
@@ -68,6 +86,7 @@ function showFeedState(feed){
  if(other){
   other.classList.toggle('role-dot',otherUnread);
   other.setAttribute('aria-label','切换到'+other.textContent+(otherUnread?'，有未读消息':''));
+  document.querySelector('.identity-pill')?.classList.toggle('role-dot',otherUnread);
  }
 }
 async function switchRole(view){
@@ -111,7 +130,7 @@ function clearNav(){
  document.querySelector('.find-button')?.remove();
  document.querySelector('.message-button')?.remove();
  document.body.classList.remove('has-nav');
- navUser=null;memberCar=null;carSection='';unreadFlag=false;activeRole=null;otherUnread=false;
+ navUser=null;memberCar=null;carSection='';ownerCarFilter='all';unreadFlag=false;activeRole=null;otherUnread=false;
 }
 function setMainArea(area,view=preferredRole()){
  if(!me?.nickname)return;
@@ -122,34 +141,35 @@ function setMainArea(area,view=preferredRole()){
   if(wasSame){unreadFlag=lastOther;otherUnread=lastUnread;}
   try{if(me.uid)localStorage.setItem(roleKey(),view);}catch{}
   const owner=view==='owner';
-  const picker=el('div',{class:'role-switch',role:'group','aria-label':'切换身份'},['member','owner'].map(id=>{
-   const b=button(roleName(id),()=>switchRole(id),'role-choice');
-   b.dataset.role=id;b.setAttribute('aria-pressed',String(view===id));
-   b.title=(view===id?'当前身份为':'切换到')+roleName(id);return b;
-  }));
+  const picker=el('details',{class:'role-switch'},el('summary',{class:'identity-pill','aria-label':'切换身份，当前'+roleName(view)},roleName(view)+'身份',icon('down')),
+   el('div',{class:'role-menu'},['member','owner'].map(id=>{
+    const b=button(roleName(id),()=>{picker.open=false;return switchRole(id);},'role-choice');
+    b.dataset.role=id;b.setAttribute('aria-pressed',String(view===id));
+    b.title=(view===id?'当前身份为':'切换到')+roleName(id);return b;
+   })));
   const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
   for(const [id,label,open] of [['home',owner?'工作台':'首页',()=>dashboard(view)],['car','车次',()=>home(view)],['orders',owner?'订单':'小卡',()=>ordersPage(view)],['bill',owner?'收款':'账单',()=>billsPage(view)],['ship','发货',()=>shippingPage(owner?'owner':'stock')]]){
-   const n=toolButton(id,label,open);n.dataset.area=id;nav.append(n);
+   const n=toolButton(id==='home'&&owner?'grid':id==='orders'&&!owner?'cards':id==='bill'?'wallet':id,label,open);n.dataset.area=id;nav.append(n);
   }
   const messages=toolButton('bell','消息',()=>inboxPage(view),'message-button icon-only');messages.dataset.area='mail';
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
-   el('span',{class:'avatar'},Array.from(me.nickname)[0]),el('span',{class:'nickname'},me.nickname),icon('down')),
+   icon('user')),
    el('div',{class:'account-menu'},el('strong',{},me.nickname),
+    toolButton('find','找功能',openFinder,'find-button'),
     button(['个人中心',el('small',{},owner?'开车记录':'地址管理'),icon('go')],()=>profilePage(),'quiet profile-entry'),
     owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
-  bar.append(picker,nav,toolButton('find','找功能',openFinder,'find-button icon-only'),messages,account);
+  bar.append(nav,picker,messages,account);
   document.body.classList.add('has-nav');
  }
  if(area)for(const b of bar.querySelectorAll('.main-nav button,.message-button'))b.dataset.area===area?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
  showFeedState({rows:unreadFlag?[true]:[],other_unread:otherUnread});
 }
 document.addEventListener('click',e=>{
- const menu=document.querySelector('.account[open]');
- if(menu&&!menu.contains(e.target))menu.open=false;
+ for(const menu of document.querySelectorAll('.account[open],.role-switch[open]'))if(!menu.contains(e.target))menu.open=false;
 });
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){const menu=document.querySelector('.account[open]');if(menu)menu.open=false;}
+ if(e.key==='Escape')for(const menu of document.querySelectorAll('.account[open],.role-switch[open]'))menu.open=false;
  if(e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!working&&!document.querySelector('dialog[open]')&&!e.target.closest?.('input,textarea,select,[contenteditable]')&&document.querySelector('.find-button')){
   e.preventDefault();openFinder();
  }

@@ -152,13 +152,14 @@ async function transferInvite(token){
 function updateTransferTask(entry,count){
  const owner=entry.dataset.view==='owner';
  entry.classList.toggle('has-tasks',count>0);
- entry.querySelector('strong').textContent=count>0?count+' 笔'+(owner?'待审核':'进行中'):'查看记录';
+ entry.querySelector('strong').textContent=entry.classList.contains('dashboard-task')?(Number.isInteger(count)?String(count):'—'):count>0?count+' 笔'+(owner?'待审核':'进行中'):'查看记录';
 }
-function transferTask(view,count){
- const entry=button([el('span',{},view==='owner'?'转位审核':'我的转位'),el('strong'),icon('go')],
-  ()=>transferPage(view,{pending:entry.classList.contains('has-tasks')}),'quiet transfer-task');
- entry.dataset.view=view;
+function transferTask(view,count,dashboard=false){
+ const entry=button(dashboard?[icon('transfer'),el('span',{class:'task-label'},view==='owner'?'转位审核':'转位进度'),el('span',{class:'task-count'},el('strong'),el('small',{},'笔')),icon('go')]:[el('span',{},view==='owner'?'转位审核':'我的转位'),el('strong'),icon('go')],
+  ()=>transferPage(view,{pending:entry.classList.contains('has-tasks')}),dashboard?'dashboard-task transfer-task':'quiet transfer-task');
+ entry.dataset.view=view;entry.dataset.todo='transfer';
  updateTransferTask(entry,count);
+ if(dashboard)entry.title=view==='owner'?'待审核的转位申请':'进行中的转位（包括等待对方操作）';
  return entry;
 }
 async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
@@ -166,7 +167,7 @@ async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
  const rows=await transferRpc('list',{view});
  if(me!==account||page!==root.firstElementChild)throw Error('页面已变化，请重新打开转位。');
  if(!Array.isArray(rows))throw Error('转位记录未加载，请重试');
- const active=x=>(x.state==='REVIEW'&&(!owner||!x.offer||confirmedFees(x)))||(!owner&&x.state==='INVITED'&&x.is_source);
+ const active=x=>x.state==='REVIEW'||(!owner&&x.state==='INVITED'&&x.is_source&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));
  const current=rows.filter(active);
  const shown=focus?rows.filter(x=>x.id===focus):pending?current:rows;
  if(focus&&!shown.length)throw Error('未找到对应的转位申请，请刷新消息。');

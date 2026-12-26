@@ -169,7 +169,7 @@ function fulfillmentTimeline({events=[],current_stage,current_event_id}){
    e.order_proof?button('查看下单截图',()=>viewOrderProof(e.order_proof.id),'quiet'):null)
  ));
 }
-async function fulfillmentPage(carId){
+async function fulfillmentPage(carId,origin=null){
  setPageMode('app');
  const c=await b2Rpc('detail',{id:carId}),data=await d1Rpc('progress.list',{carId});
  const owner=Boolean(data.is_owner)&&!await viewingOwnCarAsMember(c);
@@ -185,7 +185,13 @@ async function fulfillmentPage(carId){
  const canSkipPartial=data.current_stage==='IN_TRANSIT'&&nextStages.includes('PARTIAL_ARRIVED')&&nextStages.includes('ARRIVED');
  const corrections=owner&&data.current_stage==='IN_TRANSIT'?rows.filter(r=>r.arrival?.status==='IN_STORAGE'):[];
  const progressAction=owner?el('div',{class:'d1-progress-actions'},nextStages.length?button(nextStages.length>1?'＋ 记录下单与到货进度（可选部分到货）':'＋ 记录下一节点（'+d1StageNames[nextStages[0]]+'）',()=>addFulfillmentProgress(carId,nextStages,rows),'primary'):null,canSkipPartial?button('直接记录全部到货',()=>addFulfillmentProgress(carId,['ARRIVED'],rows),'quiet'):null,corrections.length?button('重新选择到货卡片',()=>reopenArrivals(carId,data,corrections),'quiet'):null,data.current_stage?button('撤回最近节点',()=>undoFulfillmentProgress(carId,data,rows),'quiet'):null):null;
- panel(button('‹ 返回车次',()=>detail(carId),'quiet'),el('h1',{},'下单与到货'),typeof exportQuick==='function'?exportQuick(owner?'owner':'member',['arrival'],()=>({carId,history:false})):null,el('p',{},c.title+' · 车主：'+c.owner_name),summary,el('div',{class:'share-area'},el('h2',{},'下单与到货进度'),timeline,data.current_stage==='ARRIVED'?el('p',{class:'status'},'已全部到货，下一阶段为发货进度。'):null,progressAction),el('div',{class:'share-area'},el('h2',{},owner?'逐张到货登记':'我的到货'),el('p',{},owner?'按套位和成员登记到货，记录会同步到对应车员。':'车主登记到货后，这里会显示到货时间和囤货期限。'),arrivalList,button(owner?'车主发货':'我的囤货 · 跨车次合邮',()=>shippingPage(owner?'owner':'stock'),'primary')));
+ const tabChoices=[['board',owner?'排表与车位':'排表与上车'],...(owner?[['manage','锁车与套数']]:[]),['info','车规与价格'],['arrival','到货进度']];
+ const nav=sectionTabs(tabChoices,'arrival',key=>key==='arrival'?fulfillmentPage(carId):detail(carId,false,key),'车次详情');
+ panel(el('div',{class:'workflow-page arrival-page'},el('div',{class:'context-back'},button(origin?.label||'‹ 返回车次',origin?.open||(()=>detail(carId)),'quiet')),pageTitle('下单与到货',()=>fulfillmentPage(carId,origin),typeof exportQuick==='function'?exportQuick(owner?'owner':'member',['arrival'],()=>({carId,history:false})):null),el('p',{class:'context-name'},c.title+' · 车主：'+c.owner_name),nav,
+  summary,el('section',{class:'workflow-section'},el('h2',{},'下单与到货进度'),progressAction,timeline,data.current_stage==='ARRIVED'?el('p',{class:'status'},'已全部到货，下一阶段为发货进度。'):null),
+  el('section',{class:'workflow-section'},el('h2',{},owner?'逐张到货登记':'我的到货'),arrivalList),
+  workflowLink('truck',owner?'发货管理':'我的囤货 · 跨车次合邮',()=>shippingPage(owner?'owner':'stock'))));
+
 }
 function fulfillmentEntry(c){
  if(!c||Number(c.set_count)===0)return null;

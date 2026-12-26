@@ -36,7 +36,10 @@ def render(role,w):
     return page
 
 def tap(p,t):p.get_by_text(t,exact=True).filter(visible=True).last.click()
-def hit(p,css):p.locator(css).first.click()
+def hit(p,css):
+    if css.startswith('[data-role=') and not p.locator('.role-switch').evaluate('(e) => e.open'): p.locator('.identity-pill').click()
+    if css=='.find-button' and not p.locator('.account').evaluate('(e) => e.open'): p.locator('.account summary').click()
+    p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
 def nav(p,area):
     p.wait_for_function('!working')
@@ -170,7 +173,7 @@ try:
     assert start.evaluate('document.documentElement.scrollWidth<=innerWidth')
     start.context.close()
     page=render('owner',320)
-    wait(page,'我创建的车次')
+    wait(page,'工作台')
     capture(page,'home')
     check_privacy(page)
     check_owner(page)

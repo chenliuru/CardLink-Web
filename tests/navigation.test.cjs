@@ -27,9 +27,9 @@ function mount({clock=false,exporting=false}={}){
  w.stub={rpc:async(name,{p_action:op,p})=>{
   calls.push(op);
   switch(op){
-   case 'list':return {data:cars};
+   case 'list':return {data:name==='cl_web_e165'?[]:cars};
    case 'detail':return {data:cars.find(c=>c.id===p.id)};
-   case 'notifications.listRole':return {data:{rows:p.view==='owner'?[]:records.slice(),other_unread:p.view==='owner'&&records.length>0}};
+   case 'notifications.listRole':return {data:{rows:p.view==='owner'?[]:records.slice(),other_unread:p.view==='owner'&&records.length>0,transfer_count:0}};
    case 'notifications.read':records.pop();return {data:{ok:true}};
    case 'progress.list':return {data:{is_owner:p.carId==='car1',events:[],arrivals:[],claims:[],next_stages:['ORDERED']}};
    case 'bills.list':return {data:bills.map(b=>({...b,is_owner:p.view==='owner'}))};
@@ -44,7 +44,7 @@ function mount({clock=false,exporting=false}={}){
    default:throw Error('Unexpected action '+op);
   }
  }};
- w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','navigation.js','profile.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.dashboard=dashboard;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
+ w.eval(['car-flow.js','billing.js','extra.js','follow.js','fulfillment.js','shipping.js','orders.js','transfer.js','navigation.js','profile.js',...(exporting?['export-data.js','export-xlsx.js','export.js']:[]),'app.js'].map(read).join('\n')+'\ndb=window.stub;me={nickname:"星星",uid:"m"};window.probe=()=>boardWatch.check();window.mockAuth=manager=>{sessionManager=manager;flow={clear(){}}};window.trackingForm=trackingForm;window.draw=home;window.dashboard=dashboard;window.refreshScheduled=refreshScheduledMessages;window.reloadRole=async uid=>{clearNav();me={uid,nickname:"用户"};await home()};window.direct=detail;window.busy=()=>working;tell();');
  const q=s=>d.querySelector(s),many=s=>Array.from(d.querySelectorAll(s)),text=()=>q('#app').textContent;
  async function click(selector){
   const b=typeof selector==='string'?q(selector):selector;
@@ -130,7 +130,7 @@ test('D2.5 fixed navigation, car roles, owner management and section switching',
  await click('[data-key=info]');assert(q('.price-table'));assert(!q('.seat-table'));
  await click('[data-area=car]');assert.equal(many('.car-card').length,1);
  await click('[data-role=member]');await click('.car-card');assert(!q('[data-key=manage]'));
- await click('.detail-tools button');assert.match(text(),/我的到货/);
+ await click('[data-key=arrival]');assert.match(text(),/我的到货/);
 });
 test('D2.5 finder matches common terms, narrows by owner and chooses the exact car without submitting',async t=>{
  const {w,q,many,text,click,input,find,calls}=mount();t.after(()=>w.close());await w.draw();
@@ -249,11 +249,11 @@ test('D2.6 own joined car stays in member mode through finder, detail, bills and
  await click(q('[data-car-id=car1]').closest('button'));assert(q('[data-role=member][aria-pressed=true]'));assert(!q('[data-key=manage]'));
  assert.equal(many('button').filter(b=>b.textContent==='退车').length,1);
  await click('.table-switch button');assert(!q('[data-key=manage]'));
- await click(many('.detail-tools button')[1]);assert(q('[data-role=member][aria-pressed=true]'));await click('.panel>button');
- await click('.detail-tools button');assert.match(text(),/我的到货/);assert.equal(many('.d1-arrival-row').length,1);assert.match(q('.d1-arrival-row').textContent,/第1套 · 星/);
+ await click(many('.car-related .workflow-link').find(b=>b.textContent==='车次账单'));assert(q('[data-role=member][aria-pressed=true]'));await click('.context-back button');
+ await click('[data-key=arrival]');assert.match(text(),/我的到货/);assert.equal(many('.d1-arrival-row').length,1);assert.match(q('.d1-arrival-row').textContent,/第1套 · 星/);
  assert(!q('.d1-progress-actions'));await find('到货','下单');input('#find-tool','冬季');await click('.finder-item');assert.match(text(),/我的到货/);
  await click('[data-role=owner]');assert.equal(many('.car-card').length,1);await click('.car-card');assert(q('[data-key=manage]'));
- await click('.detail-tools button');assert.equal(many('.d1-arrival-row').length,2);assert(q('.d1-progress-actions'));
+ await click('[data-key=arrival]');assert.equal(many('.d1-arrival-row').length,2);assert(q('.d1-progress-actions'));
 });
 test('D2.6 failed counts are not zeros, load independently and cannot overwrite another role',async t=>{
  const {w,q,many,click}=mount();t.after(()=>w.close());
@@ -487,7 +487,7 @@ test('E1.8.2 车次收款入口只在点击时按车次读取，不需要账单'
  const opened=[];
  augment(w,{'payment.get':p=>{opened.push(p.carId);return {label:'模拟方式'}}});
  await w.draw('member');await click('.car-card');
- assert(q('.car-overview + .car-payment + .detail-tools'));
+ assert(q('.car-related .car-payment'));
  await click('[data-key=info]');assert.equal(many('.car-payment').length,1);
  assert(!q('.section-body .car-payment'));assert.deepEqual(opened,[]);
  await click('.car-payment');assert.deepEqual(opened,['car0']);
@@ -805,7 +805,7 @@ test('E1.6.7 unjoined own car opens for purchase from home and finder without ow
  await click('.claim-link');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
  await click('.back-line .icon-only');assert(q('.claim-section'));
- await click('.detail-tools button');assert(!q('.d1-progress-actions'));
+ await click('[data-key=arrival]');assert(!q('.d1-progress-actions'));
  await click('[data-role=owner]');await click('.car-card');assert(q('[data-key=manage]'));
  await click('[data-role=member]');await find('购买','上自己的车');await click('.finder-item');
  assert(q('.claim-section'));assert(!q('[data-key=manage]'));
@@ -944,7 +944,7 @@ test('E1.9.0 dashboard and car list are separate, five fixed destinations and he
  await click('.dashboard-shortcut');assert.equal(q('[data-key=lock][aria-current]').dataset.key,'lock');
  assert.equal(many('.car-card').length,1);assert(!q('.home-tasks'));assert(!q('.home-messages'));
  await click('[data-area=home]');await click('[data-role=member]');await settle();
- assert.equal(q('h1').textContent,'首页');
+ assert.equal(q('h1').textContent,'我的首页');
  assert.deepEqual(many('.main-nav button').map(b=>b.textContent),['首页','车次','小卡','账单','发货']);
  assert(!q('.dashboard-shortcut'));assert(q('.message-button.has-unread'));
  await click('.message-button');assert.equal(q('h1').textContent,'车员消息');assert(q('.message-button[aria-current]'));
@@ -952,4 +952,35 @@ test('E1.9.0 dashboard and car list are separate, five fixed destinations and he
  assert.match(q('[data-key=joined]').textContent,/我参与的车次/);
  assert.match(q('[data-key=created]').textContent,/我创建的车次/);
  assert(!calls.some(x=>/claims.confirm|sets.lock|orders.cancel/.test(x)));
+});
+test('E1.10 task-first dashboards, direct lock workflow, scoped return, and live card totals',async t=>{
+ const {w,q,many,click,text}=mount();t.after(()=>w.close());
+ const {data:cars}=await w.stub.rpc('cl_web_b2',{p_action:'list'});
+ Object.assign(cars[1],{formed_count:1,locked_count:1,set_count:3,sets:[{no:1,state:'formed'},{no:2,state:'locked'},{no:3,state:'open'}]});
+ const stages=['OPEN','FORMED','WAITING','STOCK','REQUESTED','PACKED','SENT','DONE'];
+ const orders=[{id:'o1',car_id:'car0',title:cars[0].title,status:'ACTIVE',person:'模拟车主',person_ref:'p',set_no:1,cards:stages.map((stage,i)=>({stage,name:'成员'+i,cents:100}))},
+  {id:'o2',car_id:'car0',title:cars[0].title,status:'CANCELLED',person:'模拟车主',person_ref:'p',set_no:2,cards:[{stage:'HISTORY',name:'取消',cents:100}]}];
+ augment(w,{'orders.list':()=>orders,'notifications.listRole':({view})=>({rows:[],other_unread:false,transfer_count:view==='owner'?2:1})});
+ await w.dashboard('owner');await settle();
+ assert.deepEqual(many('.owner-task-grid [data-todo]').map(b=>b.dataset.todo),['lock','review','collect','transfer','pack','send']);
+ assert.equal(q('[data-todo=transfer] strong').textContent,'2');
+ assert.equal(q('.dashboard-car progress').value,2);assert.equal(q('.dashboard-car progress').max,3);
+ assert(q('.identity-pill'));assert(q('.account-menu .find-button'));
+ await click('[data-todo=lock]');await click('.car-card');
+ assert.equal(q('.car-detail-sections [aria-current]').dataset.key,'manage');assert(q('.lock-area'));
+ await click(many('.lock-selection button').find(b=>b.textContent==='选择已成车'));assert.deepEqual(many('.lock-set-choice:checked').map(b=>b.value),['1']);
+ await click(many('.lock-selection button').find(b=>b.textContent==='清空'));assert.equal(many('.lock-set-choice:checked').length,0);
+ await click('.back-line button');assert(q('[data-key=lock][aria-current]'));
+ await click('.car-card');await click('[data-key=board]');await click('.board-next .primary');assert(q('.lock-area'));
+ await click('[data-key=arrival]');assert(q('.arrival-page [data-key=arrival][aria-current]'));
+ await click('.arrival-page [data-key=board]');assert(q('.seat-table'));
+ await click('[data-area=home]');await click('[data-role=member]');await settle();
+ assert.equal(q('.overview-total strong').textContent,'8');
+ assert.deepEqual(many('.overview-stats strong').map(v=>v.textContent),['3','3','2']);
+ assert(q('[data-todo=expired]').hidden);assert.equal(q('[data-todo=transfer] strong').textContent,'1');
+ assert(!q('.dashboard-recent'));await click('.overview-link');assert.equal(q('h1').textContent,'我的小卡');
+ await click('.progress-filter [data-key=STOCK]');assert.equal(q('#orders-status').value,'STOCK');assert.equal(many('.order-row').length,1);
+ await click('[data-area=car]');await click('.car-card');await click('.car-related .workflow-link');
+ assert.equal(q('h1').textContent,'本车小卡');assert(q('#orders-car').hidden);assert.equal(q('#orders-car').value,'car0');await click('.context-back button');assert(q('.seat-table'));
+ await click('[data-area=home]');await click('[data-todo=receive]');assert(q('.shipping-page [data-key=待收货][aria-current]'));
 });
