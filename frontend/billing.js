@@ -352,7 +352,8 @@ async function createExtraBill(source,refresh){
  const ok=await askDialog({title:'创建补款',message:'将向该账单对应的参与者新增一笔补款账单。',summary:el('div',{},...field('补款金额（元）',amount),...field('补款标题',title),...field('付款截止',due),...field('付款说明',instruction)),confirmLabel:'创建补款'});
  if(ok===null)return;const cents=Math.round(Number(amount.value)*100);if(!Number.isInteger(cents)||cents<=0)throw Error('请输入有效补款金额');
  const dt=new Date(due.value+':00+08:00');if(!Number.isFinite(+dt)||+dt<=Date.now())throw Error('付款截止时间必须晚于当前时间');
- await c24Rpc('extra.create',{sourceBillId:source.id,amountCents:cents,title:title.value,instruction:instruction.value,dueAt:dt.toISOString(),commandId:crypto.randomUUID()});await refresh();tell('补款账单已创建。');
+ const payload={sourceBillId:source.id,amountCents:cents,title:title.value,instruction:instruction.value,dueAt:dt.toISOString(),commandId:crypto.randomUUID()};
+ await replayableWrite({kind:'补款',summary:payload.title+' · '+cash(cents),write:()=>c24Rpc('extra.create',payload),valid:r=>r?.ok===true,success:()=> '补款账单已创建。',refresh,check:refresh});
 }
 function batchCard(x,refresh){
  return el('article',{class:'bill-card'},el('div',{class:'car-line'},el('strong',{},x.user_name+' · '+cash(x.submitted_cents)),el('span',{class:'tag'},({PENDING_REVIEW:'待核款',APPROVED:'已通过',REJECTED:'已驳回'})[x.status]||x.status)),el('p',{class:'bill-meta'},(x.bills||[]).map(y=>y.title+' '+cash(y.amount_cents)).join('、')),x.status==='PENDING_REVIEW'?el('div',{class:'bill-actions'},button('通过',()=>reviewBatch(x,refresh,'APPROVED'),'primary'),button('驳回',()=>reviewBatch(x,refresh,'REJECTED'),'quiet')):null);

@@ -160,11 +160,16 @@ async function bulkExtraPage(initialCar=null,back=()=>billsPage('owner')){
    if(current!==revision||!content.isConnected||account!==me)return;
    const edits=await extraConfirm(params,plan,titles.get(cid));
    if(!edits||account!==me||current!==revision||!content.isConnected)return;
-   const receipt=await extraRpc('issue',{...params,...edits,expected:plan,commandId:crypto.randomUUID()});
-   if(account!==me||!content.isConnected)return;
-   content.replaceChildren(el('h2',{},'已发起 '+receipt.count+' 笔补款 · '+cash(receipt.total)),
-    button('查看补款账单',()=>billsPage('owner',cid,'ALL',title),'primary'));
-   car.disabled=true;content.closest('.panel').removeAttribute('data-edited');
+   const payload={...params,...edits,expected:plan,commandId:crypto.randomUUID()};
+   const summary=receipt=>'已发起 '+receipt.count+' 笔补款 · '+cash(receipt.total);
+   const check=()=>billsPage('owner',cid,'ALL',title);
+   await replayableWrite({kind:'批量补款',summary:title+' · '+claimIds.length+' 笔关联订单',
+    write:()=>extraRpc('issue',payload),valid:r=>Number.isInteger(r?.count)&&Number.isInteger(r?.total),success:summary,check,toast:false,
+    refresh:receipt=>{
+     const result=[el('h2',{},summary(receipt)),button('查看补款账单',check,'primary')];
+     if(content.isConnected){content.replaceChildren(...result);car.disabled=true;content.closest('.panel').removeAttribute('data-edited');}
+     else panel(pageTitle('批量补款'),el('div',{class:'extra-editor'},...result));
+    }});
   },'primary');
   content.replaceChildren(el('section',{class:'extra-config'},...field('费用名称',fee),
    el('div',{class:'extra-pair'},el('div',{},...field('分摊方式',method)),basisBox),priceBox,tip,

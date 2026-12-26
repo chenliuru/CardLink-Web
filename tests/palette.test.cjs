@@ -17,11 +17,12 @@ test('E1.10.1 theme tokens keep normal text contrast at least 4.5:1',()=>{
  assert.ok(contrast('#ffffff',token('accent'))>=4.5,'primary button');
  assert.ok(contrast(token('muted'),token('canvas'))>=4.5,'canvas text');
 });
-test('E1.10.2 retains E1.10.1 palette and updates affected script caches',()=>{
+test('E1.10.3 retains E1.10.1 palette and updates affected script caches',()=>{
  const html=read('index.html');
  assert.match(html,/style\.css\?v=e1-10-1-20261226/);
- assert.match(html,/封闭内测 E1\.10\.2/);
- for(const file of ['app','billing','fulfillment','navigation','profile'])assert.ok(html.includes(file+'.js?v=e1-10-2-20261226'),file);
+ assert.match(html,/封闭内测 E1\.10\.3/);
+ for(const file of ['app','billing','extra','navigation'])assert.ok(html.includes(file+'.js?v=e1-10-3-20261226'),file);
+ for(const file of ['fulfillment','profile'])assert.ok(html.includes(file+'.js?v=e1-10-2-20261226'),file);
  for(const id of ['review','pay','collect','soon','expired','transfer','send','receive','pack'])assert.ok(theme.includes('[data-todo='+id+']'),id);
  assert.match(theme,/bill-paid,\.live-tag,\.participation-tag/);
  assert.match(theme,/\.tag\.bill-overdue,\.bill-warning/);
