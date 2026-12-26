@@ -44,7 +44,7 @@ async function main(){
  await w.draw();await click('记录下一节点');await click('保存进度');
  assert.equal(calls[1].p.stage,'IN_TRANSIT');
  Object.assign(model,{current_stage:'IN_TRANSIT',next_stages:['PARTIAL_ARRIVED','ARRIVED']});
- await w.draw();await click('记录采购进度');await click('保存进度');
+ await w.draw();await click('记录下单与到货进度');await click('保存进度');
  assert(q('dialog .action-error').textContent.includes('至少'));
  q('.d1-partial-choice').click();await click('保存进度');
  assert.equal(calls[2].p.arrivals.length,1);assert.equal(calls[2].p.arrivals[0].memberName,'A');
@@ -65,7 +65,7 @@ async function main(){
  q('#d1-reopen-all').click();await click('改为待到货');
  assert.equal(calls.at(-1).p_action,'arrival.reopen');
  assert.equal(calls.at(-1).p.reopenIds.join(','),'id1,id2');
- model.arrivals=[];await w.draw();await click('记录采购进度');
+ model.arrivals=[];await w.draw();await click('记录下单与到货进度');
  assert.equal(d.querySelectorAll('.d1-partial-choice').length,2);
  q('dialog button.quiet').click();await tick();
  console.log('PASS explicit optional correction, reopen-all, restored partial selection');
@@ -101,7 +101,7 @@ async function main(){
   model.events=history.map(e=>({...e,active:false}));
   model.current_stage=null;model.current_event_id=null;
   await w.draw();assert.equal(labels().length,0);
-  assert.match(d.body.textContent,/暂无采购进度/);
+  assert.match(d.body.textContent,/暂无下单与到货进度/);
  }
  console.log('PASS owner and member timelines hide withdrawn events, preserve current step and handle re-entry, direct arrival and empty history');
  console.log('PASS required proof, image race, transit, partial selection, direct arrival, terminal UI, undo and participant view');

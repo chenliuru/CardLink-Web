@@ -1,6 +1,6 @@
 'use strict';
 const CardLinkExport=(()=>{
- const labels={board:'按套排表',members:'按成员排表',summary:'车员汇总',orders:'认领订单',card:'卡款账单',extra:'补款记录',arrival:'到货记录',stock:'囤货记录',postage:'补邮记录',packing:'打包清单',shipping:'发货记录'};
+ const labels={board:'按套排表',members:'按成员排表',summary:'车员汇总',orders:'上车订单',card:'卡款账单',extra:'补款记录',arrival:'到货记录',stock:'囤货记录',postage:'补邮记录',packing:'打包清单',shipping:'发货记录'};
  const ownerOnly=new Set(['board','members','summary','packing']);
  const keys=view=>Object.keys(labels).filter(k=>view==='owner'||!ownerOnly.has(k));
  const stage={OPEN:'拼车中',FORMED:'待锁车',WAITING:'未到货',STOCK:'囤货中',REQUESTED:'已申请发货',PACKED:'已打包',SENT:'待收货',DONE:'已完成',HISTORY:'已取消'};
@@ -42,7 +42,7 @@ const CardLinkExport=(()=>{
      if(!s||!cardNames.has(m))return '不适用';
      const key=s.no+'|'+m;
      if(seats.has(key)){
-      const name=seats.get(key)||'已认领';
+      const name=seats.get(key)||'已上车';
       return ['空位','已取消','已封存','不适用'].includes(name.trim())?'车员：'+name:name;
      }
      if(s.state==='cancelled'||s.state==='partial_cancelled')return '已取消';
@@ -53,9 +53,9 @@ const CardLinkExport=(()=>{
     for(const m of c.members)trans.push([carTitle,m.name,...numbers.map(n=>val(byNo.get(n),m.name)),visible.filter(s=>seats.has(s.no+'|'+m.name)).length,visible.filter(s=>vacant(s,m.name)).length]);
    }
    add('board',['车次','套号','套状态',...members],rows);
-   add('members',['车次','成员',...numbers.map(n=>'第'+n+'套'),'已认领','可认领空位'],trans);
+   add('members',['车次','成员',...numbers.map(n=>'第'+n+'套'),'已上车','可补车位'],trans);
   }
-  add('orders',['车次',peer,'订单编号','套号','认领成员','张数','原始卡款（元）','状态','认领时间','取消时间','取消原因','关联账单编号'],orders.map(o=>[title(o.car_id,o.title),o.person,o.id,o.set_no,o.cards.map(c=>c.name).join('、'),o.cards.length,yuan(o.cards.reduce((s,c)=>s+Number(c.cents),0)),orderState(o),date(o.created_at),date(o.cancelled_at),o.cancel_reason==='CUTOFF'?'截车':o.cancel_reason==='TRANSFER'?'转位审核通过':o.cancel_reason||'',[...new Set(o.cards.map(c=>c.bill_id).filter(Boolean))].join('、')]),[6]);
+  add('orders',['车次',peer,'订单编号','套号','所选成员','张数','原始卡款（元）','状态','上车时间','取消时间','取消原因','关联账单编号'],orders.map(o=>[title(o.car_id,o.title),o.person,o.id,o.set_no,o.cards.map(c=>c.name).join('、'),o.cards.length,yuan(o.cards.reduce((s,c)=>s+Number(c.cents),0)),orderState(o),date(o.created_at),date(o.cancelled_at),o.cancel_reason==='CUTOFF'?'截车':o.cancel_reason==='TRANSFER'?'转位审核通过':o.cancel_reason||'',[...new Set(o.cards.map(c=>c.bill_id).filter(Boolean))].join('、')]),[6]);
   for(const [key,kind] of [['card','CARD'],['extra','EXTRA'],['postage','SHIPPING']]){
    const status=b=>voidParcels.has(b.parcel_id)?'发货单已取消':bill[b.status]||b.status;
    add(key,['车次',peer,'费用名称','账单编号','原始金额（元）','当前有效金额（元）','历史确认金额（元）','有效已核款（元）','待付（元）','待核款（元）','同单抵扣（元）','状态','创建时间','付款截止','核款时间','付款批次编号','发货单编号','说明','驳回说明'],bills.filter(b=>b.kind===kind).map(b=>{
@@ -88,7 +88,7 @@ const CardLinkExport=(()=>{
     if(['UNPAID','REJECTED'].includes(b.status))t.due+=amt;if(b.status==='PENDING_REVIEW')t.review+=amt;
     t.historical+=Math.max(0,Number(b.confirmed_cents||0)-paid);
    }
-   add('summary',['车员','有效认领','未锁车','未到货','囤货','已申请未发货','已发货','卡款（元）','补款（元）','补邮（元）','有效已核款（元）','待付（元）','待核款（元）','其他历史确认（元）'],
+   add('summary',['车员','有效车位','未锁车','未到货','囤货','已申请未发货','已发货','卡款（元）','补款（元）','补邮（元）','有效已核款（元）','待付（元）','待核款（元）','其他历史确认（元）'],
     [...map.values()].map(t=>[t.name,t.n,t.lock,t.unarrived,t.stock,t.request,t.shipped,...[t.card,t.extra,t.postage,t.paid,t.due,t.review,t.historical].map(yuan)]),[7,8,9,10,11,12,13]);
   }
   return out;

@@ -77,7 +77,7 @@ async function visitOwner(carId){
   profileHero(true,null,entry.owner_name,ref?'我参与过 '+joined+' 个车次':'受邀查看此车次'),
   el('div',{class:'host-summary'},el('div',{},el('strong',{},String(rows.length)),el('span',{},'可见车次')),
    el('div',{},el('strong',{},String(rows.filter(c=>c.set_count>0&&Date.parse(c.cutoff)>Date.now()).length)),el('span',{},'未截车')),
-   el('div',{},el('strong',{},String(artists.size)),el('span',{},'开团团体'))),
+   el('div',{},el('strong',{},String(artists.size)),el('span',{},'开车团体'))),
   ...(top.length?[el('div',{class:'host-artists'},el('strong',{},'常开团体'),top.map(([a])=>el('span',{},a)))]:[]),
   hostPaymentEntry(entry,dialog),
   ownerRecords(rows,open),el('p',{class:'host-note'},ref?'仅统计你有权查看的车次':'仅展示本次受邀车次'));
@@ -86,8 +86,8 @@ async function visitOwner(carId){
 }
 function ownerRecords(all,visit=null){
  const rows=visit?all:all.filter(c=>c.is_owner===true),titles=carTitles(rows);
- const search=input('profile-query','','search',{placeholder:'搜索车次或团体','aria-label':'搜索开团记录',autocomplete:'off'});
- const filters=el('div',{class:'profile-filters',role:'group','aria-label':'开团状态'});
+ const search=input('profile-query','','search',{placeholder:'搜索车次或团体','aria-label':'搜索开车记录',autocomplete:'off'});
+ const filters=el('div',{class:'profile-filters',role:'group','aria-label':'开车状态'});
  const list=el('div',{class:'profile-records'});
  let selected='全部';
  function draw(){
@@ -108,7 +108,7 @@ function ownerRecords(all,visit=null){
      status==='已取消'?null:el('small',{},'截车 '+formatTime(c.cutoff).replace(/:\d\d$/,''))),
     tag,icon('go')],()=>visit?visit(c,name):detail(c.id,false,'board','manage',null,name),'profile-record');
   }));
-  if(!visible.length)list.append(el('p',{class:'profile-empty'},rows.length?'没有符合条件的车次':'还没有开团记录'));
+  if(!visible.length)list.append(el('p',{class:'profile-empty'},rows.length?'没有符合条件的车次':'还没有开车记录'));
  }
  const labels=['全部','未截车','已截车','已取消'];
  if(visit&&rows.some(c=>c.is_participant))labels.splice(1,0,'我参与过');
@@ -117,7 +117,7 @@ function ownerRecords(all,visit=null){
   b.dataset.filter=text;filters.append(b);
  }
  search.addEventListener('input',draw);draw();
- return el('section',{class:'profile-section'},el('div',{class:'profile-heading'},el('h2',{},'开团记录'),visit?null:toolButton('add','创建车次',()=>createForm(),'quiet')),
+ return el('section',{class:'profile-section'},el('div',{class:'profile-heading'},el('h2',{},'开车记录'),visit?null:toolButton('add','开车',()=>createForm(),'quiet')),
   el('div',{class:'search-field'},icon('find'),search),filters,list);
 }
 function memberAddresses(book){
@@ -190,7 +190,7 @@ async function profilePage(refresh=false){
  try{
   section=owner?ownerRecords(await (refresh?publishedCars():finderCars())):memberAddresses(await addressBookRpc('list'));
  }catch{
-  section=el('section',{class:'profile-section profile-empty'},owner?'开团记录暂时无法加载':'地址簿暂时无法加载，仍可手动选择模拟地址。',button('重试',()=>profilePage(true),'quiet'));
+  section=el('section',{class:'profile-section profile-empty'},owner?'开车记录暂时无法加载':'地址簿暂时无法加载，仍可手动选择模拟地址。',button('重试',()=>profilePage(true),'quiet'));
  }
  if(!current())return;
  route();setMainArea('profile',view);

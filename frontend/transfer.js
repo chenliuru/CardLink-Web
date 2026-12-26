@@ -110,7 +110,7 @@ function transferCreated(o,members,created){
  panel(pageTitle('转位邀请已生成 · 待接位'),
   el('section',{class:'transfer-created'},el('h2',{},o.title+' · 第'+o.set_no+'套'),
    el('p',{},members.join('、')),share.node,
-   el('p',{class:'ledger-note'},'对方打开链接确认接位，再由车主审核。审核通过前原认领和账单不变。'),
+   el('p',{class:'ledger-note'},'对方打开链接确认接位，再由车主审核。审核通过前原车位和账单不变。'),
    button('查看我的转位',()=>transferPage('member'),'quiet')));
  // Publish the link before attempting copy; no list refresh or clipboard permission is required to see it.
  void share.copy(true);
@@ -119,7 +119,7 @@ async function transferStart(o){
  if(!transferEligible(o))throw Error('当前订单不支持转位');
  const account=me,checks=o.cards.map((c,i)=>el('input',{type:'checkbox',id:'transfer-card-'+i,value:c.name,disabled:!!cardBlocked(c)}));
  const selection=el('div',{class:'transfer-choice'},checks.map((check,i)=>el('label',{class:'consent',for:check.id},check,o.cards[i].name+' · '+cash(o.cards[i].cents)+(cardBlocked(o.cards[i])?' · '+cardBlocked(o.cards[i]):o.cards[i].arrival_id?' · 已到货':''))));
- if(!await askDialog({title:'选择要转位的小卡',message:o.title+' · 第'+o.set_no+'套。转位通过前，原认领及账单保持不变。',summary:selection,confirmLabel:'核对费用',validate:()=>checks.some(c=>c.checked)?null:'至少选择一张小卡'}))return;
+ if(!await askDialog({title:'选择要转位的小卡',message:o.title+' · 第'+o.set_no+'套。转位通过前，原车位及账单保持不变。',summary:selection,confirmLabel:'核对费用',validate:()=>checks.some(c=>c.checked)?null:'至少选择一张小卡'}))return;
  const members=checks.filter(c=>c.checked).map(c=>c.value);
  const quote=await transferRpc('quote',{claimId:o.id,members});
  if(me!==account)return;
@@ -197,7 +197,7 @@ async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
     await transferRpc('approve',payload);await refresh();tell('转位已通过，归属与账单已更新。');
    },'primary'));
    actions.append(button('驳回',async()=>{
-    const note=await askDialog({title:'驳回转位？',message:'原认领和账单保持不变。',reasonLabel:'驳回原因',confirmLabel:'确认驳回',danger:true});
+    const note=await askDialog({title:'驳回转位？',message:'原车位和账单保持不变。',reasonLabel:'驳回原因',confirmLabel:'确认驳回',danger:true});
     if(!note||me!==account)return;
     await transferRpc('reject',{id:x.id,note});await refresh();tell('已驳回。');
    },'quiet'));
@@ -216,7 +216,7 @@ async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
    },'primary'));
   }
   if(!owner&&x.is_source&&['INVITED','REVIEW'].includes(x.state))actions.append(button('撤回申请',async()=>{
-   if(!await askDialog({title:'撤回转位？',message:'邀请将失效，原认领及账单保持不变。',confirmLabel:'确认撤回'}))return;
+   if(!await askDialog({title:'撤回转位？',message:'邀请将失效，原车位及账单保持不变。',confirmLabel:'确认撤回'}))return;
    if(me!==account)return;
    await transferRpc('withdraw',{id:x.id});await refresh();tell('已撤回。');
   },'quiet'));
@@ -228,7 +228,7 @@ async function transferPage(view=preferredRole(),{focus=null,pending=false}={}){
  panel(pageTitle(focus?'转位详情':owner?'转位审核':'我的转位',refresh,
   focus?button('全部转位',()=>transferPage(view),'quiet'):button(owner?'返回订单管理':'返回我的小卡',()=>ordersPage(view),'quiet')),
   tabs,
-  !focus&&!owner&&!pending?el('p',{class:'ledger-note'},'从「我的小卡」展开有效认领发起转位。过期后可重新发起。'):null,
+  !focus&&!owner&&!pending?el('p',{class:'ledger-note'},'从「我的小卡」展开有效车位发起转位。过期后可重新发起。'):null,
   el('section',{class:'ledger-group'},entries.length?entries:el('p',{class:'empty'},pending?
    (owner?'暂无待审核的转位申请。':'暂无进行中的转位。'):'暂无转位记录。')));
 }

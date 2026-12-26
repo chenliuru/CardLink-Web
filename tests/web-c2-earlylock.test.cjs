@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const app=read('frontend/app.js'),b2=read('backend/cardlink-web-b2.sql'),sql=read('backend/cardlink-web-c2.sql');
 test('owner chooses early lock vacancy policy; vacant sealed slots are not selectable',()=>{
- assert.match(app,/锁车后继续开放空位/);assert.match(app,/锁车并封存空位/);assert.match(app,/封存所选套数的剩余空位/);
+ assert.match(app,/锁车，允许补位/);assert.match(app,/锁车，不再补位/);assert.match(app,/封存所选套数的剩余空位/);
  assert.match(app,/s\.state==='locked'&&!s\.accept_vacancies\?'已封存'/);
  assert.match(sql,/keep_open:=coalesce/);assert.match(sql,/chosen\.state='open' and occupied<jsonb_array_length/);
  assert.match(sql,/else issued:=jsonb_build_object\('issued',0/);

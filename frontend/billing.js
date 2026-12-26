@@ -61,7 +61,7 @@ const billEventNames={
  PAYMENT_REMINDER:'发送付款提醒',EXTRA_ISSUED:'发起补款',
  PROOF_WITHDRAWN:'车员撤回凭证',PROOF_REPLACED:'车员更换凭证',BATCH_PROOF_WITHDRAWN:'车员撤回合并凭证',BATCH_PROOF_REPLACED:'车员更换合并凭证',
  BATCH_PROOF_SUBMITTED:'提交合并凭证',BATCH_PROOF_APPROVED:'合并核款通过',BATCH_PROOF_REJECTED:'合并凭证驳回',
- POSTAGE_REMOVED:'移除小卡',POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'认领取消',PRIVATE_RESOLVED:'历史款项处理记录',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
+ POSTAGE_REMOVED:'移除小卡',POSTAGE_APPENDED:'追加小卡',POSTAGE_ISSUED:'生成补邮单',POSTAGE_CANCELLED:'发货单已取消',ISSUED:'发起卡款',MANUAL_PAID:'车主确认付款',EXTENDED:'延长付款期限',CLAIM_CANCELLED:'车位取消',PRIVATE_RESOLVED:'历史款项处理记录',PROOF_SUBMITTED:'提交付款凭证',PROOF_APPROVED:'核款通过',PROOF_REJECTED:'核款驳回'};
 const billOpen=b=>b.status==='UNPAID'||b.status==='REJECTED';
 const billFollowable=b=>billOpen(b)&&b.active_cents>0&&b.private_resolution!=='PENDING';
 const billActive=b=>['UNPAID','REJECTED','PENDING_REVIEW','PAID'].includes(b.status);
@@ -324,7 +324,7 @@ async function paymentSettingsPage(){
  };
  file.addEventListener('change',()=>handleFiles(file));
  render();
- panel(button('‹ 车次管理',home,'quiet'),el('h1',{},'收款信息'),
+ panel(button('‹ 返回收款管理',()=>billsPage('owner'),'quiet'),el('h1',{},'收款信息'),
   el('p',{},'能查看你车次的车员（含受邀车员）可查看收款码、名称及说明，无需出账。请只填写模拟信息。'),
   el('h2',{},'收款码'),el('small',{},'可多选，最多 4 张。支持 JPG、PNG、WebP，每张不超过 15 MB。'),
   list,file,add,status,...field('收款方式（选填）',label),...field('补充说明（选填）',note),save,clear);
@@ -518,7 +518,7 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  setMainArea('bill',view);route(carId);
 
  panel(carId?button('‹ 返回车次',()=>detail(carId),'quiet'):null,
-  pageTitle(carId?'车次账单':owner?'核款工作台':'我的账单',refresh,owner?el('div',{class:'extra-actions'},
+  pageTitle(carId?'车次账单':owner?'收款管理':'我的账单',refresh,owner?el('div',{class:'extra-actions'},
    button('设置收款信息',paymentSettingsPage,'quiet'),button('批量补款',()=>bulkExtraPage(carId,refresh),'primary bulk-extra')):null),
   el('div',{class:'order-tools'},quick,summary),
   follow,

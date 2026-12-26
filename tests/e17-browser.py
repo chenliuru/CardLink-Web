@@ -40,7 +40,7 @@ def hit(p,css):p.locator(css).first.click()
 def wait(p,t):p.get_by_text(t,exact=False).filter(visible=True).first.wait_for()
 def nav(p,area):
     p.wait_for_function('!working')
-    hit(p,'.main-nav [data-area='+area+']')
+    hit(p,'[data-area='+area+']')
 
 def capture(p,name):
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -56,7 +56,7 @@ def profile(p):
 
 def check_owner(p):
     profile(p)
-    wait(p,'开团记录')
+    wait(p,'开车记录')
     assert p.locator('.profile-record').count()==2 and not p.locator('.address-book').count()
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
     p.set_viewport_size({'width':390,'height':844})
@@ -87,7 +87,7 @@ def check_member(p):
         tap(p,'保存地址')
         wait(p,'地址已保存')
     other=render('guest',320)
-    wait(other,'我的小卡')
+    wait(other,'首页')
     profile(other)
     wait(other,'上海 · 模拟街道二号')
     assert other.locator('.profile-name span').inner_text()=='小卡收藏员'
@@ -115,7 +115,7 @@ def check_member(p):
     assert p.locator('.profile-address').count()==1
     assert '北京' in p.locator('.profile-address').inner_text()
     hit(p,'[data-role=owner]')
-    wait(p,'还没有开团记录')
+    wait(p,'还没有开车记录')
     assert not p.locator('.address-book').count()
     hit(p,'[data-role=member]')
     wait(p,'北京 · 模拟街道一号')
@@ -186,7 +186,7 @@ try:
     link=page.locator('.share-manual').input_value()
     assert link.startswith(base+'?invite=')
     invited=render('guest',375)
-    wait(invited,'我的小卡')
+    wait(invited,'首页')
     invited.goto(link)
     check_board(invited,False,2)
     hit(invited,'.car-overview .host-link')
@@ -203,15 +203,15 @@ try:
     assert not invited.locator('[data-key=manage]').count()
     check_privacy(invited)
     hit(page,'[data-role=member]')
-    wait(page,'去认领')
+    wait(page,'去上车')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
-    wait(page,'选择认领数量')
+    wait(page,'选择车位')
     check_board(page,False,2)
     for member in ['甲','乙']:
         hit(page,'[aria-label="'+member+'增加数量"]')
-    tap(page,'确认认领')
-    tap(page,'确认提交')
-    wait(page,'认领成功')
+    tap(page,'预览上车')
+    tap(page,'确认上车')
+    wait(page,'上车成功')
     hit(page,'[data-role=owner]')
     nav(page,'car')
     page.locator('.car-card').filter(has_text='模拟自购验收').click()
