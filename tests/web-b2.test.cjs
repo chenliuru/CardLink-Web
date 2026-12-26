@@ -128,7 +128,7 @@ test('list renders picture placeholder and loads permission-checked detail for b
   assert.ok(app.includes("class:'car-thumb','data-car-id':c.id"));
   assert.ok(app.includes("b2Rpc('detail',{id:holder.dataset.carId})"));
   assert.ok(app.includes("holder.replaceChildren(img)"));
-  assert.ok(app.includes("ownerCars.length?switchSections"));
+  assert.ok(app.includes("ownerCars.length?carSearch(switchSections"));
   assert.ok(app.includes("groups.participated.forEach("));
   assert.ok(app.includes("participatedOwners.values()"));
   assert.ok(app.includes("owner.cars.map(groupCard)"));
