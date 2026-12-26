@@ -528,5 +528,5 @@ async function billsPage(view='member',carId=null,initial='ALL',query=''){
  render();
 }
 function billingCarControls(c){
- return workflowLink('wallet','车次账单',()=>billsPage(c.is_owner?'owner':'member',c.id));
+ return workflowLink('wallet','车次账单',leaveDraft(()=>billsPage(c.is_owner?'owner':'member',c.id)));
 }

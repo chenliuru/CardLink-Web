@@ -376,7 +376,7 @@ test('D3.4 ordinary namesakes, automatic board reload, dirty quantities and role
  assert.equal(buttons().length,0);assert.match(text(),/其他人/);
  await click('[aria-label=星增加数量]');rev++;await w.minute();await w.probe();
  assert.equal(q('.claim-quantity').textContent,'1');assert(!q('.board-hint').hidden);
- release=null;await w.minute();const wait=w.probe();await click('[data-role=owner]');
+ release=null;await w.minute();const wait=w.probe();await click('[data-role=owner]');assert(q('.action-dialog[open]'));await click('.action-dialog .primary');
  release({revision:8,closed:false});await wait;assert(q('[data-role=owner][aria-pressed=true]'));assert(!q('.seat-table'));
 });
 test('E1.0 orders group by account, per-card filters, bills and receipts, history, switch and search',async t=>{
@@ -983,4 +983,52 @@ test('E1.10 task-first dashboards, direct lock workflow, scoped return, and live
  await click('[data-area=car]');await click('.car-card');await click('.car-related .workflow-link');
  assert.equal(q('h1').textContent,'本车小卡');assert(q('#orders-car').hidden);assert.equal(q('#orders-car').value,'car0');await click('.context-back button');assert(q('.seat-table'));
  await click('[data-area=home]');await click('[data-todo=receive]');assert(q('.shipping-page [data-key=待收货][aria-current]'));
+});
+
+test('E1.10.2 开车表单和预览防止误离开，继续编辑保留原 DOM，确认发布后不再提醒',async t=>{
+ const {w,q,many,click,input,calls}=mount();t.after(()=>w.close());
+ const buttonNamed=title=>many('button').find(b=>b.textContent.trim()===title);
+ const close=async()=>{assert(q('.action-dialog[open]'));await click('.action-dialog .quiet');assert(!q('.action-dialog'));};
+ const edited=()=>new w.Event('beforeunload',{cancelable:true});
+ await w.draw('owner');await click('[aria-label="开车"]');
+ // An untouched empty form can be left without a prompt.
+ assert(w.dispatchEvent(edited()));await click('.create-car-page>button');assert(!q('.action-dialog'));
+ await click('[aria-label="开车"]');
+ const form=q('.create-car-page');input('#title','新车草稿');
+ input('#artist','测试团');input('#total','100');input('[id^=mname]','星');
+ assert(!w.dispatchEvent(edited()));
+ for(const target of ['[data-area=home]','[data-area=car]','[data-area=orders]','[data-area=bill]','[data-area=ship]','.message-button','.brand','[data-role=member]','.profile-entry','.create-car-page>button']){
+  calls.length=0;await click(target);
+  assert.match(q('.action-dialog').textContent,/尚未发布/);
+  await close();assert.equal(q('.create-car-page'),form);assert.equal(q('#title').value,'新车草稿');assert.deepEqual(calls,[]);
+ }
+ await click('.find-button');input('#find-tool','订单管理');await click('.finder-item');await close();assert.equal(q('.create-car-page'),form);
+ await click('.panel>.primary');assert.equal(q('h1').textContent,'确认开车');
+ await click('[data-area=home]');await close();assert.equal(q('h1').textContent,'确认开车');
+ await click('.panel>button');assert.equal(q('.create-car-page'),form);
+ // Save exactly once, then regular navigation must not warn.
+ let writes=0;augment(w,{create:()=>{writes++;return {id:'car1'}}});
+ await click('.panel>.primary');q('.panel>.primary').click();await settle();assert.match(q('#notice').textContent,/车次已保存至云端/);assert.equal(writes,1);assert(q('.car-overview'));
+ assert(w.dispatchEvent(edited()));await click('[data-area=home]');assert(!q('.action-dialog'));
+ await click('[data-area=car]');await click('[aria-label="开车"]');
+ await click(buttonNamed('＋ 添加成员'));await click('[data-area=home]');assert(q('.action-dialog[open]'));
+ await click('.action-dialog .primary');assert(!q('.create-car-page'));assert(w.dispatchEvent(edited()));assert.equal(writes,1);
+});
+test('E1.10.2 车员选位在车规页也受保护，刷新保留选择，清空或确认放弃后离开',async t=>{
+ const {w,q,many,click,calls}=mount();t.after(()=>w.close());
+ await w.draw('member');await w.direct('car0');
+ await click('[aria-label="星增加数量"]');
+ await click('[data-key=info]');assert(!q('.claim-quantity'));assert(!w.dispatchEvent(new w.Event('beforeunload',{cancelable:true})));
+ for(const target of ['[data-area=home]','.back-line button','.car-related .workflow-link:first-child','.car-related .workflow-link:nth-child(2)','[data-key=arrival]','[data-role=owner]']){
+  calls.length=0;await click(target);
+  assert.match(q('.action-dialog').textContent,/车位尚未提交/);
+  await click('.action-dialog .quiet');assert(q('[data-key=info][aria-current]'));assert.deepEqual(calls,[]);
+ }
+ await click('.back-line [aria-label="刷新"]');
+ await click('[data-key=board]');assert.equal(q('.claim-quantity').textContent,'1');
+ await click('[aria-label="星减少数量"]');assert(w.dispatchEvent(new w.Event('beforeunload',{cancelable:true})));
+ await click('[data-area=home]');assert(!q('.action-dialog'));await w.direct('car0');
+ await click('[aria-label="星增加数量"]');await click('[data-area=car]');await click('.action-dialog .primary');
+ assert(!q('.car-overview'));await w.direct('car2');assert.equal(q('.claim-quantity').textContent,'0');
+ assert(!calls.some(x=>/claims.confirm|create/.test(x)));
 });

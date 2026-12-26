@@ -66,6 +66,27 @@ function switchSections(choices,active,label,after){
 }
 let memberCar=null,carSection='',ownerCarFilter='all',unreadFlag=false,navUser=null,activeRole=null,otherUnread=false;
 const roleName=view=>view==='owner'?'车主':'车员';
+// Unsaved work belongs to the current panel, not the account or a detached tab.
+const pageDrafts=new WeakMap();
+function protectDraft(check){pageDrafts.set(root.firstElementChild,check);}
+function currentDraft(){return pageDrafts.get(root.firstElementChild)?.()||null;}
+async function allowLeaveDraft(){
+ const draft=currentDraft();
+ if(!draft)return true;
+ return !!await askDialog({title:'离开当前页面？',message:draft==='car'?'当前开车信息尚未发布，离开后填写的内容将丢失。':'当前选择的车位尚未提交，离开后需要重新选择。',cancelLabel:draft==='car'?'继续编辑':'保留车位选择',confirmLabel:'放弃并离开',danger:true});
+}
+function leaveDraft(open){
+ return async()=>{if(await allowLeaveDraft())return open();};
+}
+window.addEventListener('beforeunload',event=>{
+ if(currentDraft()){event.preventDefault();event.returnValue='';}
+});
+document.querySelector('.brand')?.addEventListener('click',event=>{
+ if(!me?.nickname)return;
+ if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();void run(leaveDraft(()=>dashboard(preferredRole())));
+});
+
 function roleKey(){return 'cardlink:view:'+String(window.CARDLINK_CONFIG?.env||'preview')+':'+me.uid;}
 function preferredRole(groups){
  if(navUser===me&&activeRole)return activeRole;
@@ -99,7 +120,8 @@ async function switchRole(view){
   const result=await feed;if(result&&activeRole===view)showFeedState(result);
   return;
  }
- if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
+ if(currentDraft()){if(!await allowLeaveDraft())return;}
+ else if(root.querySelector('[data-edited]')&&!await askDialog({title:'切换到'+roleName(view)+'身份？',message:'当前页面有未提交的内容，切换后需要重新填写。',confirmLabel:'切换身份'}))return;
  const area=document.querySelector('.message-button[aria-current],.main-nav [aria-current]')?.dataset.area;
  if(area==='mail')return inboxPage(view);
  if(area==='bill'||area==='ship'||area==='orders'){
@@ -149,15 +171,15 @@ function setMainArea(area,view=preferredRole()){
    })));
   const nav=el('nav',{class:'main-nav','aria-label':'主导航'});
   for(const [id,label,open] of [['home',owner?'工作台':'首页',()=>dashboard(view)],['car','车次',()=>home(view)],['orders',owner?'订单':'小卡',()=>ordersPage(view)],['bill',owner?'收款':'账单',()=>billsPage(view)],['ship','发货',()=>shippingPage(owner?'owner':'stock')]]){
-   const n=toolButton(id==='home'&&owner?'grid':id==='orders'&&!owner?'cards':id==='bill'?'wallet':id,label,open);n.dataset.area=id;nav.append(n);
+   const n=toolButton(id==='home'&&owner?'grid':id==='orders'&&!owner?'cards':id==='bill'?'wallet':id,label,leaveDraft(open));n.dataset.area=id;nav.append(n);
   }
-  const messages=toolButton('bell','消息',()=>inboxPage(view),'message-button icon-only');messages.dataset.area='mail';
+  const messages=toolButton('bell','消息',leaveDraft(()=>inboxPage(view)),'message-button icon-only');messages.dataset.area='mail';
   const account=el('details',{class:'account'},el('summary',{'aria-label':'账户设置',title:me.nickname},
    icon('user')),
    el('div',{class:'account-menu'},el('strong',{},me.nickname),
     toolButton('find','找功能',openFinder,'find-button'),
-    button(['个人中心',el('small',{},owner?'开车记录':'地址管理'),icon('go')],()=>profilePage(),'quiet profile-entry'),
-    owner?[button('设置收款信息',paymentSettingsPage,'quiet'),button('合邮计费规则',()=>setShipRules(),'quiet')]:null,typeof exportPage==='function'?button('数据导出',()=>exportPage(view),'quiet'):null,privacyButton(),button('重新读取个人资料',start,'quiet'),logout));
+    button(['个人中心',el('small',{},owner?'开车记录':'地址管理'),icon('go')],leaveDraft(()=>profilePage()),'quiet profile-entry'),
+    owner?[button('设置收款信息',leaveDraft(paymentSettingsPage),'quiet'),button('合邮计费规则',leaveDraft(()=>setShipRules()),'quiet')]:null,typeof exportPage==='function'?button('数据导出',leaveDraft(()=>exportPage(view)),'quiet'):null,privacyButton(),button('重新读取个人资料',leaveDraft(start),'quiet'),logout));
   account.addEventListener('click',e=>{if(e.target.closest('button'))account.open=false;});
   bar.append(nav,picker,messages,account);
   document.body.classList.add('has-nav');
@@ -226,7 +248,7 @@ function openFinder(){
   ['车主管理','设置收款信息','收款码 收款方式 微信 支付宝',paymentSettingsPage],
   ['车主管理','合邮计费规则','设置邮费 包材 打包费 材料 运费 价格',()=>setShipRules()]
  ].filter(([group])=>group==='车次'||group==='消息'||(owner?group==='车主管理':group!=='车主管理'));
- function finish(fn){dialog.close();return fn();}
+ async function finish(fn){dialog.close();if(await allowLeaveDraft())return fn();}
  async function chooseCar(title,section){
   previousQuery=search.value;const data=await finderCars();if(!dialog.open)return;
   const admin=['manage','expand','reduce','copy'].includes(section);
