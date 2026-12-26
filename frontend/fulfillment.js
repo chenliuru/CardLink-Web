@@ -195,5 +195,5 @@ async function fulfillmentPage(carId,origin=null){
 }
 function fulfillmentEntry(c){
  if(!c||Number(c.set_count)===0)return null;
- return toolButton('box','下单与到货',()=>fulfillmentPage(c.id),'quiet');
+ return toolButton('box','下单与到货',leaveDraft(()=>fulfillmentPage(c.id)),'quiet');
 }

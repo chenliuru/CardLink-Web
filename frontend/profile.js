@@ -62,7 +62,8 @@ async function visitOwner(carId){
  const open=async(c,name)=>{
   close();
   if(page.querySelector('.car-overview')&&carId===c.id)return;
-  if(page.querySelector('[data-edited]')||[...page.querySelectorAll('.claim-quantity')].some(n=>Number(n.textContent)>0)){
+  if(currentDraft()){if(!await allowLeaveDraft())return;}
+  else if(page.hasAttribute('data-edited')){
    if(!await askDialog({title:'打开其他车次？',message:'离开后本页未提交的内容将不会保留。',confirmLabel:'打开车次'}))return;
   }
   if(me===account&&page===root.firstElementChild&&preferredRole()==='member')await detail(c.id,false,'board','manage',null,name);
