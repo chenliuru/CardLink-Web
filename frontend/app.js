@@ -767,6 +767,12 @@ function shareControl(link){
 function setLabel(s){if(s.state==='locked'&&s.accept_vacancies)return '已锁车 · 空位开放';return ({open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'})[s.state]||s.state;}
 function seatVacancy(s){return s.state==='cancelled'||s.state==='partial_cancelled'?'已取消':s.state==='locked'&&!s.accept_vacancies?'已封存':'空位';}
 function seatName(name){return ['空位','已取消','已封存','不适用'].includes(name?.trim())?'车员：'+name:name;}
+// Number only genuine same-nickname accounts; the server provides a per-car alias, not an ID.
+function boardClaimName(cl,seat=true){
+ if(!cl)return '';
+ const alias=Number(cl.board_name_no);
+ return (seat?seatName(cl.user_name):cl.user_name)+(Number.isSafeInteger(alias)&&alias>0?'（同名'+alias+'）':'')+(cl.is_mine?'（我）':'');
+}
 async function detail(id,byMember=false,section='board',task='manage',guard=null,displayTitle=null,previousSelection=null){
  setPageMode('app');
  const source=await b2Rpc('detail',{id}),asMember=await viewingOwnCarAsMember(source);
@@ -775,14 +781,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
  const closed=Date.parse(c.cutoff)<=Date.parse(c.server_now||new Date().toISOString());
  const canCancel=cl=>c.is_owner||(cl.is_mine===true&&!closed&&c.return_rule==='before_formed'&&
   c.sets.some(s=>s.no===cl.set_no&&s.state==='open'));
- const repeated=new Set(),seen=new Set();
- for(const cl of c.claims||[]){
-  if(cl.status!=='ACTIVE')continue;
-  if(seen.has(cl.user_name))repeated.add(cl.user_name);
-  seen.add(cl.user_name);
- }
- const displayName=(cl,seat=false)=>!cl?'':(seat?seatName(cl.user_name):cl.user_name)+(cl.is_mine?'（我）':'')+
-  (seat&&!cl.is_mine&&repeated.has(cl.user_name)?' · '+cl.id.slice(0,8):'');
+ const displayName=(cl,seat=false)=>boardClaimName(cl,seat);
  route(id,asMember);setMainArea('car',c.is_owner?'owner':'member');if(asMember)memberCar=id;const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const share=c.invite&&c.set_count>0?CardLinkCars.inviteLink(location.href,c.invite):'';
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
@@ -883,7 +882,7 @@ async function detail(id,byMember=false,section='board',task='manage',guard=null
 function claimBoard(c){
  const states={open:'拼车中',formed:'已成车',locked:'已锁车',cancelled:'已取消',partial_cancelled:'部分取消'};
  const active=(c.claims||[]).filter(x=>x.status==='ACTIVE');
- const cells=s=>c.members.map(m=>{const occupant=active.find(x=>x.set_no===s.no&&x.member_ids.includes(m.name));return el('td',{class:occupant?'claim-occupied':''},seatName(occupant?.user_name)||seatVacancy(s));});
+ const cells=s=>c.members.map(m=>{const occupant=active.find(x=>x.set_no===s.no&&x.member_ids.includes(m.name));return el('td',{class:occupant?'claim-occupied':''},boardClaimName(occupant)||seatVacancy(s));});
  return el('div',{class:'claim-board'},el('h3',{},'当前排表'),el('div',{class:'scroll-table'},el('table',{class:'seat-table'},el('thead',{},el('tr',{},el('th',{},'套数'),...c.members.map(m=>el('th',{},m.name)))),el('tbody',{},c.sets.map(s=>el('tr',{},el('th',{},'第'+s.no+'套 · '+setLabel(s)),...cells(s)))))));
 }
 function claimForm(c,byMember=false,selection=new Map()){
@@ -915,7 +914,7 @@ function claimForm(c,byMember=false,selection=new Map()){
  dialog.addEventListener('cancel',event=>{if(busy||uncertain)event.preventDefault();});
  const heading=(title,desc)=>[el('h2',{id:'claim-dialog-title'},title),desc?el('p',{class:'claim-dialog-desc'},desc):null];
  const loadBoard=async()=>{try{return claimBoard(await b2Rpc('detail',{id:c.id}));}catch{return el('p',{class:'claim-dialog-desc'},'当前排表读取失败，请返回车次刷新后重试。');}};
- const resultRows=results=>el('div',{class:'claim-result-list'},...results.map(item=>{const reject=item.kind==='REJECTED';return el('div',{class:'claim-plan-row'},el('div',{},el('strong',{},'组合 '+item.member_ids.join('、')),el('small',{},item.victim?'第'+item.set_no+'套 · 将影响 '+item.victim.user_name+'（'+item.victim.member_ids.join('、')+'）':reject?'整组暂无符合车规的位置':'第'+item.set_no+'套')),el('span',{class:'claim-result-tag '+(reject?'failed':'ok')},reject?'未排入':item.auto_locked?'上车即锁车':item.kind==='SQUEEZE'?'可挤位':'可上车'));}));
+ const resultRows=results=>el('div',{class:'claim-result-list'},...results.map(item=>{const reject=item.kind==='REJECTED';return el('div',{class:'claim-plan-row'},el('div',{},el('strong',{},(item.split?'跨套补位 ':'组合 ')+item.member_ids.join('、')),el('small',{},item.victim?'第'+item.set_no+'套'+(Number.isInteger(item.vacant_before)?' · 挤位前 '+item.vacant_before+' 个空位':'')+' · 将影响 '+item.victim.user_name+'（'+item.victim.member_ids.join('、')+'）'+(item.victim.move_to_set?'，整组移至第'+item.victim.move_to_set+'套':item.victim.move_to_set===null?'，无可整组顺延的空位，将取消该组合':''):reject?'整组未能凑齐可用车位':'第'+item.set_no+'套')),el('span',{class:'claim-result-tag '+(reject?'failed':'ok')},reject?'未排入':item.auto_locked?'上车即锁车':item.kind==='SQUEEZE'?'可挤位':'可上车'));}));
  const showFailure=async(message)=>{renderDialog(...heading('暂时无法上车',message),await loadBoard(),button('返回调整',close,'primary'));};
  const requestPreview=async(q)=>{const commandId=crypto.randomUUID();const plan=await b2Rpc('claims.preview',{carId:c.id,quantities:q,commandId});return {q,commandId,plan};};
  const showReview=async(q,changed=false)=>{
@@ -923,7 +922,7 @@ function claimForm(c,byMember=false,selection=new Map()){
   let current;
   try{current=await requestPreview(q);}catch(e){await showFailure(String(e.message).includes('CAR_CLOSED')?'车次已截车，无法上车。':'排位查询未成功，请查看当前排表后重试。');return;}
   const plan=current.plan,results=plan.results||[],failed=results.filter(x=>x.kind==='REJECTED'),accepted=Number(plan.accepted_count)||0;
-  const summary=accepted?failed.length?'部分组合可以排入。确认后仅提交成功的组合。':'以下组合可以排入，请确认上车。':'当前组合无法完整排入任何符合车规的套数，请查看排表并调整组合。';
+  const summary=accepted?failed.length?'部分组合可以排入。确认后仅提交成功的组合。':results.some(x=>x.split)?'整组无法在同一套排入，已将全部所选车位分配至不同套，请核对后确认。':'以下组合可以排入，请确认上车。':'当前组合无法凑齐全部车位（包括跨套空位），请查看排表并调整组合。';
   const board=(failed.length||!accepted||changed)?await loadBoard():null;
   const errorBox=el('p',{class:'claim-submit-error',role:'alert'});
   let submit;
@@ -937,7 +936,7 @@ function claimForm(c,byMember=false,selection=new Map()){
     for(const r of rows)r.count=0;
     update();
     const actual=response.results,actualCount=actual.filter(x=>x.kind!=='REJECTED').reduce((sum,x)=>sum+x.member_ids.length,0);
-    const changedResult=actualCount!==accepted||actual.some((x,i)=>x.kind!==results[i]?.kind||x.set_no!==results[i]?.set_no);
+    const changedResult=actual.length!==results.length||actualCount!==accepted||actual.some((x,i)=>x.kind!==results[i]?.kind||x.set_no!==results[i]?.set_no||JSON.stringify(x.member_ids)!==JSON.stringify(results[i]?.member_ids)||Boolean(x.auto_locked)!==Boolean(results[i]?.auto_locked));
     if(changedResult){
      // A committed response is authoritative; never resubmit it automatically.
      renderDialog(...heading('上车已处理','实际成功 '+actualCount+' 张，请查看最终排表。'),resultRows(actual),await loadBoard(),button('完成',async()=>{close();try{await detail(c.id,byMember);}catch{tell('上车已处理，排表暂未刷新，请手动刷新查看。');}},'primary'));

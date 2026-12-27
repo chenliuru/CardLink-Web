@@ -241,3 +241,23 @@ test('E1.10.3 leaving ambiguous claim clears selections and only reads board',as
  assert.deepEqual(h.calls.map(x=>x.action),['claims.preview','claims.confirm']);assert.equal(h.refreshed.length,1);
  assert.match(h.notices.at(-1),/不要重复上车/);
 });
+
+test('squeeze preview shows actual candidate set, vacancy count and whole-group relocation',async()=>{
+ const result={kind:'SQUEEZE',member_ids:['1','2'],set_no:6,vacant_before:5,victim:{user_name:'模拟车员',member_ids:['1'],move_to_set:8}};
+ const h=harness({plans:[plan(1,[result],2,5500)],confirmReplies:[{results:[{...result,victim:undefined}]}]});
+ h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();
+ await h.button('预览上车').onClick();
+ assert.match(h.text(h.dialog),/第6套 · 挤位前 5 个空位/);
+ assert.match(h.text(h.dialog),/整组移至第8套/);
+ await h.button('确认上车').onClick();
+ assert.equal(h.calls[1].p.digest,'d1');assert.equal(h.dialog.open,false);
+});
+test('cross-set vacancy rows display actual sets and preserve original quantities',async()=>{
+ const results=[{kind:'VACANT',member_ids:['1'],set_no:2,split:true},{kind:'VACANT',member_ids:['2'],set_no:3,split:true}];
+ const h=harness({plans:[plan(1,results,2,5500)],confirmReplies:[{results}]});
+ h.byAria('1增加数量').onClick();h.byAria('2增加数量').onClick();
+ await h.button('预览上车').onClick();
+ assert.match(h.text(h.dialog),/跨套补位 1/);assert.match(h.text(h.dialog),/第2套/);assert.match(h.text(h.dialog),/第3套/);
+ await h.button('确认上车').onClick();
+ assert.equal(h.calls[1].p.quantities['1'],1);assert.equal(h.calls[1].p.quantities['2'],1);assert.equal(h.dialog.open,false);
+});
