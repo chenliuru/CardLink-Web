@@ -126,15 +126,15 @@ declare
  a text:=$anchor$  if p_action in ('claims.preview','claims.confirm') then$anchor$;
  z text:=$anchor$  if p_action='sets.expand' then$anchor$;
  n text:=$name$'user_name',pr.nickname,'member_ids',cl.member_ids$name$;
- cache_old text:=$cache$    select response into cached from public.cl_web_b2_commands where cl_web_b2_commands.command_id=request_id and cl_web_b2_commands.actor_uid=actor;
-    if cached is not null then return cached; end if;$cache$;
- cache_new text:=$cache$    select jsonb_build_object('action',b.action,'response',b.response) into cached from public.cl_web_b2_commands b where b.command_id=request_id and b.actor_uid=actor;
+ cache_old text:=replace($cache$    select response into cached from public.cl_web_b2_commands where cl_web_b2_commands.command_id=request_id and cl_web_b2_commands.actor_uid=actor;
+    if cached is not null then return cached; end if;$cache$, E'\r\n', E'\n');
+ cache_new text:=replace($cache$    select jsonb_build_object('action',b.action,'response',b.response) into cached from public.cl_web_b2_commands b where b.command_id=request_id and b.actor_uid=actor;
     if cached is not null then
      if cached->>'action'<>'claims.confirm' then raise exception 'INVALID_REQUEST';end if;
      cached:=cached->'response';
      if cached ? '_claim_request' and cached->'_claim_request' is distinct from jsonb_build_object('car_id',car.id,'quantities',p->'quantities','revision',p->'revision','digest',p->'digest') then raise exception 'INVALID_REQUEST';end if;
      return cached-'_claim_request';
-    end if;$cache$;
+     end if;$cache$, E'\r\n', E'\n');
  start_at int; end_at int;
  replacement text:=$claim$
   if p_action in ('claims.preview','claims.confirm') then
@@ -211,6 +211,8 @@ begin
  f:=substring(f for start_at-1)||replacement||substring(f from end_at);
  -- Scope new idempotency receipts to the original car, quantities and preview.
  -- Legacy claim receipts are still returned on retry; never repeat their write.
+ -- The E1.10.3 command-retry guard is inside the claim branch that was
+ -- replaced above. Only the outer legacy receipt lookup remains here.
  if cardinality(string_to_array(f,cache_old))<>2 then raise exception 'E1.10.5 cache baseline mismatch';end if;
  f:=replace(f,cache_old,cache_new);
  -- Alias numbers identify different accounts only; never expose internal UID or a claim ID as a nickname.
